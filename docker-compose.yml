@@ -18,6 +18,22 @@ services:
       timeout: 5s
       retries: 5
 
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: corte_backend
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - DATABASE_URL=mysql://corte_user:corte_pass_2024@mysql:3306/corte_db
+      - FRONTEND_URL=http://localhost:3000
+    depends_on:
+      mysql:
+        condition: service_healthy
+
 volumes:
   corte_mysql_data:
     name: corte_mysql_data

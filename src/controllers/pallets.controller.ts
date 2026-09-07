@@ -86,7 +86,7 @@ export async function createPallet(req: Request, res: Response) {
 // ── PATCH /pallets/:id ────────────────────────────────────────────────────────
 export async function updatePallet(req: Request, res: Response) {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
     const { posicion, nota } = req.body as { posicion?: { row: number; col: number; nivel?: number }; nota?: string };
 
     const existing = await prisma.pallet.findUnique({ where: { id }, include: { notasCalidad: true } });
@@ -141,7 +141,7 @@ export async function updatePallet(req: Request, res: Response) {
 // ── POST /pallets/:id/despacho ────────────────────────────────────────────────
 export async function despacharPallet(req: Request, res: Response) {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
     const { destino } = req.body as { destino?: string };
 
     const existing = await prisma.pallet.findUnique({ where: { id } });

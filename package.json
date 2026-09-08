@@ -1,0 +1,52 @@
+{
+  "name": "corte-backend",
+  "version": "1.0.0",
+  "description": "BackEnd del Proyecto CORTE — Express + Prisma + MySQL",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "db:migrate": "./node_modules/.bin/prisma migrate dev",
+    "db:push": "./node_modules/.bin/prisma db push",
+    "db:seed": "./node_modules/.bin/prisma db seed",
+    "db:studio": "./node_modules/.bin/prisma studio",
+    "db:reset": "./node_modules/.bin/prisma migrate reset",
+    "db:generate": "./node_modules/.bin/prisma generate",
+    "postinstall": "./node_modules/.bin/prisma generate"
+  },
+  "prisma": {
+    "seed": "./node_modules/.bin/tsx prisma/seed.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GiornoGiors/C.O.R.T.E.-backend.git"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/GiornoGiors/C.O.R.T.E.-backend/issues"
+  },
+  "homepage": "https://github.com/GiornoGiors/C.O.R.T.E.-backend#readme",
+  "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.4.0",
+    "nodemon": "^3.1.14",
+    "prisma": "^5.22.0",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.23.13",
+    "typescript": "^5.9.3"
+  },
+  "allowScripts": {
+    "@prisma/client@5.22.0": true,
+    "prisma@5.22.0": true,
+    "@prisma/engines@5.22.0": true
+  }
+}

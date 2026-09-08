@@ -1,0 +1,107 @@
+// Prisma Schema — C.O.R.T.E. Backend
+// Modelos: Pallet, NotaCalidad, ActivityEntry, Config, Temperatura
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum EstiloCerveza {
+  Lager
+  IPA
+  Ambar
+  Stout
+}
+
+enum EstadoPallet {
+  EnCamara
+  EnCamion
+  Despachado
+  Entregado
+  Reservado
+}
+
+enum TipoEnvase {
+  Barril
+  Lata
+}
+
+enum TipoActividad {
+  Ingreso
+  Despacho
+  Movimiento
+  Nota
+}
+
+// ─── Modelos ─────────────────────────────────────────────────────────────────
+
+model Pallet {
+  id            String         @id @default(cuid())
+  lote          String
+  estilo        EstiloCerveza
+  fechaEnvasado DateTime
+  posicionRow   Int
+  posicionCol   Int
+  posicionNivel Int            @default(1)
+  estado        EstadoPallet   @default(EnCamara)
+  cantidad      Int
+  envase        TipoEnvase
+  notasCalidad  NotaCalidad[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@map("pallets")
+}
+
+model NotaCalidad {
+  id        Int      @id @default(autoincrement())
+  texto     String   @db.Text
+  palletId  String
+  pallet    Pallet   @relation(fields: [palletId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@map("notas_calidad")
+}
+
+model ActivityEntry {
+  id          String        @id @default(cuid())
+  tipo        TipoActividad
+  lote        String
+  estilo      String
+  fechaHora   DateTime      @default(now())
+  descripcion String        @db.Text
+  usuario     String
+  cantidad    Int?
+  createdAt   DateTime      @default(now())
+
+  @@map("actividad")
+}
+
+// Singleton — siempre id=1
+model Config {
+  id                 Int    @id @default(autoincrement())
+  tempMin            Float  @default(1.0)
+  tempMax            Float  @default(4.0)
+  tempAlerta         Float  @default(5.0)
+  alertasCritico     Int    @default(6)
+  alertasPreventivo  Int    @default(12)
+  // JSON: { "Lager": 24, "IPA": 24, "Ambar": 72, "Stout": 72 }
+  limitesPorEstilo   Json
+
+  @@map("config")
+}
+
+// Singleton — siempre id=1; refleja el último valor del sensor
+model Temperatura {
+  id        Int      @id @default(autoincrement())
+  valor     Float    @default(2.1)
+  updatedAt DateTime @updatedAt
+
+  @@map("temperatura")
+}

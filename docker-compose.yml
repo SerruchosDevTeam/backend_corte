@@ -1,0 +1,49 @@
+# docker-compose.yml — DESARROLLO LOCAL: MySQL + Backend Express.
+#
+# Uso:
+#   cp .env.example .env   # una sola vez
+#   docker compose up -d --build
+#
+# El contenedor y volumen de MySQL (corte_mysql / corte_mysql_data) se
+# comparten a propósito con el compose de "Base de datos/" del repo nexo:
+# sin importar desde cuál de los dos levantes la BD, son los mismos datos.
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: corte_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - corte_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p$${MYSQL_ROOT_PASSWORD}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s  # MySQL tarda en el primer arranque (init del volumen)
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: corte_backend
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3001}:3001"
+    environment:
+      - PORT=3001
+      - DATABASE_URL=mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE}
+      - FRONTEND_URL=${FRONTEND_URL}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  corte_mysql_data:
+    name: corte_mysql_data

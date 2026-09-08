@@ -1,5 +1,5 @@
 // Prisma Schema — C.O.R.T.E. Backend
-// Modelos: Pallet, NotaCalidad, ActivityEntry, Config, Temperatura
+// Migrado al nuevo modelo relacional
 
 generator client {
   provider = "prisma-client-js"
@@ -12,96 +12,274 @@ datasource db {
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
-enum EstiloCerveza {
-  Lager
-  IPA
-  Ambar
-  Stout
-}
-
 enum EstadoPallet {
-  EnCamara
-  EnCamion
-  Despachado
-  Entregado
-  Reservado
+  PATIO
+  EN_CAMARA
+  EN_CAMION
+  DESPACHADO
+  ENTREGADO
+  RESERVADO
 }
 
-enum TipoEnvase {
-  Barril
-  Lata
+enum TipoBodega {
+  CAMARA_FRIO_1
+  CAMARA_FRIO_2
+  PATIO
+  DESPACHO
 }
 
-enum TipoActividad {
-  Ingreso
-  Despacho
-  Movimiento
-  Nota
+enum PrioridadAlerta {
+  BAJA
+  MEDIA
+  ALTA
+  CRITICA
 }
 
-// ─── Modelos ─────────────────────────────────────────────────────────────────
+enum EstadoAlerta {
+  PENDIENTE
+  REVISADA
+  RESUELTA
+}
+
+// ─── Modelos Principales ─────────────────────────────────────────────────────
+
+model Lote {
+  idLote         Int      @id @default(autoincrement()) @map("id_lote")
+  idCerveza      Int      @map("id_cerveza")
+  fechaProducida DateTime @map("fecha_producida") @db.Date
+  codigoLote     String   @unique @map("codigo_lote") @db.VarChar(50)
+
+  // Relaciones
+  tipoCerveza TipoCerveza @relation(fields: [idCerveza], references: [idCerveza])
+  pallets     Pallet[]
+
+  @@map("lote")
+}
+
+model TipoCerveza {
+  idCerveza            Int     @id @default(autoincrement()) @map("id_cerveza")
+  nombreCerveza        String  @unique @map("nombre_cerveza") @db.VarChar(100)
+  vidaUtil             Int     @map("vida_util")
+  horasMaxFueraACamara Int     @map("horas_max_fuera_a_camara")
+  activo               Boolean @default(true)
+
+  // Relaciones
+  lotes Lote[]
+
+  @@map("tipo_cerveza")
+}
+
+model TipoEnvase {
+  idEnvase     Int     @id @default(autoincrement()) @map("id_envase")
+  nombreEnvase String  @unique @map("nombre_envase") @db.VarChar(100)
+  activo       Boolean @default(true)
+
+  // Relaciones
+  pallets Pallet[]
+
+  @@map("tipo_envase")
+}
 
 model Pallet {
-  id            String         @id @default(cuid())
-  lote          String
-  estilo        EstiloCerveza
-  fechaEnvasado DateTime
-  posicionRow   Int
-  posicionCol   Int
-  posicionNivel Int            @default(1)
-  estado        EstadoPallet   @default(EnCamara)
-  cantidad      Int
-  envase        TipoEnvase
-  notasCalidad  NotaCalidad[]
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  idPallet          Int          @id @default(autoincrement()) @map("id_pallet")
+  idLote            Int          @map("id_lote")
+  idEnvase          Int          @map("id_envase")
+  cantidadProductos Int          @map("cantidad_productos")
+  fechaCreacion     DateTime     @map("fecha_creacion") @db.Date
+  fechaIngreso      DateTime?    @map("fecha_ingreso") @db.Date
+  fechaVencimiento  DateTime     @map("fecha_vencimiento") @db.Date
+  estado            EstadoPallet @default(PATIO)
 
-  @@map("pallets")
+  // Relaciones
+  lote           Lote            @relation(fields: [idLote], references: [idLote])
+  tipoEnvase     TipoEnvase      @relation(fields: [idEnvase], references: [idEnvase])
+  notasCalidad   NotaCalidad[]
+  posicionActual PalletPosicion?
+  movimientos    Movimiento[]
+  alertas        Alerta[]
+
+  @@map("pallet")
 }
 
 model NotaCalidad {
-  id        Int      @id @default(autoincrement())
-  texto     String   @db.Text
-  palletId  String
-  pallet    Pallet   @relation(fields: [palletId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  idNota    Int      @id @default(autoincrement()) @map("id_nota")
+  idPallet  Int      @map("id_pallet")
+  idUsuario Int      @map("id_usuario")
+  fecha     DateTime @db.DateTime(0)
+  contenido String   @db.Text
 
-  @@map("notas_calidad")
+  // Relaciones
+  pallet  Pallet  @relation(fields: [idPallet], references: [idPallet], onDelete: Cascade)
+  usuario Usuario @relation(fields: [idUsuario], references: [idUsuario])
+
+  @@map("nota_calidad")
 }
 
-model ActivityEntry {
-  id          String        @id @default(cuid())
-  tipo        TipoActividad
-  lote        String
-  estilo      String
-  fechaHora   DateTime      @default(now())
-  descripcion String        @db.Text
-  usuario     String
-  cantidad    Int?
-  createdAt   DateTime      @default(now())
+// ─── Usuarios y Permisos ─────────────────────────────────────────────────────
 
-  @@map("actividad")
+model TipoUsuario {
+  idTipoUsuario Int    @id @default(autoincrement()) @map("id_tipo_usuario")
+  nombreTipo    String @unique @map("nombre_tipo") @db.VarChar(100)
+
+  // Relaciones
+  usuarios Usuario[]
+  permisos TipoUsuarioPermiso[]
+
+  @@map("tipo_usuario")
 }
 
-// Singleton — siempre id=1
-model Config {
-  id                 Int    @id @default(autoincrement())
-  tempMin            Float  @default(1.0)
-  tempMax            Float  @default(4.0)
-  tempAlerta         Float  @default(5.0)
-  alertasCritico     Int    @default(6)
-  alertasPreventivo  Int    @default(12)
-  // JSON: { "Lager": 24, "IPA": 24, "Ambar": 72, "Stout": 72 }
-  limitesPorEstilo   Json
+model Usuario {
+  idUsuario       Int     @id @default(autoincrement()) @map("id_usuario")
+  rut             String? @db.VarChar(20)
+  nombre          String  @db.VarChar(100)
+  apellidoPaterno String  @map("apellido_paterno") @db.VarChar(100)
+  apellidoMaterno String? @map("apellido_materno") @db.VarChar(100)
+  correo          String  @unique @db.VarChar(150)
+  contrasena      String  @db.VarChar(255)
+  telefono        String? @db.VarChar(30)
+  estado          Boolean @default(true)
+  idTipoUsuario   Int     @map("id_tipo_usuario")
 
-  @@map("config")
+  // Relaciones
+  tipoUsuario  TipoUsuario   @relation(fields: [idTipoUsuario], references: [idTipoUsuario])
+  notasCalidad NotaCalidad[]
+  auditorias   Auditoria[]
+  movimientos  Movimiento[]
+
+  @@map("usuario")
 }
 
-// Singleton — siempre id=1; refleja el último valor del sensor
-model Temperatura {
-  id        Int      @id @default(autoincrement())
-  valor     Float    @default(2.1)
-  updatedAt DateTime @updatedAt
+model Permiso {
+  idPermiso     Int     @id @default(autoincrement()) @map("id_permiso")
+  nombrePermiso String  @unique @map("nombre_permiso") @db.VarChar(100)
+  descripcion   String? @db.Text
 
-  @@map("temperatura")
+  // Relaciones
+  tiposUsuarios TipoUsuarioPermiso[]
+
+  @@map("permiso")
+}
+
+model TipoUsuarioPermiso {
+  idTipoUsuario Int @map("id_tipo_usuario")
+  idPermiso     Int @map("id_permiso")
+
+  // Relaciones
+  tipoUsuario TipoUsuario @relation(fields: [idTipoUsuario], references: [idTipoUsuario], onDelete: Cascade)
+  permiso     Permiso     @relation(fields: [idPermiso], references: [idPermiso], onDelete: Cascade)
+
+  @@id([idTipoUsuario, idPermiso])
+  @@map("tipo_usuario_permiso")
+}
+
+model Auditoria {
+  idLog     Int      @id @default(autoincrement()) @map("id_log")
+  idUsuario Int      @map("id_usuario")
+  idEntidad Int?     @map("id_entidad")
+  entidad   String   @db.VarChar(100)
+  accion    String   @db.VarChar(50)
+  detalle   String?  @db.Text
+  motivo    String?  @db.Text
+  fechaHora DateTime @map("fecha_hora") @db.DateTime(0)
+
+  // Relaciones
+  usuario Usuario @relation(fields: [idUsuario], references: [idUsuario])
+
+  @@map("auditoria")
+}
+
+// ─── Bodega, Posición y Movimientos ──────────────────────────────────────────
+
+model Bodega {
+  idBodega  Int        @id @default(autoincrement()) @map("id_bodega")
+  nombre    String     @unique @db.VarChar(100)
+  tipo      TipoBodega
+  capacidad Decimal    @db.Decimal(12, 2)
+
+  // Relaciones
+  posiciones Posicion[]
+
+  @@map("bodega")
+}
+
+model Posicion {
+  idPosicion    Int     @id @default(autoincrement()) @map("id_posicion")
+  idBodega      Int     @map("id_bodega")
+  fila          String  @db.VarChar(20)
+  columna       String  @db.VarChar(20)
+  nivel         Int
+  espacioFisico String? @map("espacio_fisico") @db.VarChar(100)
+
+  // Relaciones
+  bodega       Bodega           @relation(fields: [idBodega], references: [idBodega])
+  palletActual PalletPosicion[]
+  movOrigen    Movimiento[]     @relation("PosicionOrigen")
+  movDestino   Movimiento[]     @relation("PosicionDestino")
+
+  @@unique([idBodega, fila, columna, nivel])
+  @@map("posicion")
+}
+
+model PalletPosicion {
+  idPallet     Int      @id @map("id_pallet") // 1 a 1 con Pallet
+  idPosicion   Int      @map("id_posicion")
+  cantidad     Int
+  fechaIngreso DateTime @map("fecha_ingreso") @db.DateTime(0)
+
+  // Relaciones
+  pallet   Pallet   @relation(fields: [idPallet], references: [idPallet], onDelete: Cascade)
+  posicion Posicion @relation(fields: [idPosicion], references: [idPosicion])
+
+  @@map("pallet_posicion")
+}
+
+model Movimiento {
+  idMovimiento      Int      @id @default(autoincrement()) @map("id_movimiento")
+  idUsuario         Int      @map("id_usuario")
+  idPallet          Int      @map("id_pallet")
+  idPosicionOrigen  Int?     @map("id_posicion_origen")
+  idPosicionDestino Int?     @map("id_posicion_destino")
+  fechaMovimiento   DateTime @map("fecha_movimiento") @db.DateTime(0)
+  cantidad          Int
+  destino           String?  @db.VarChar(150)
+
+  // Relaciones
+  usuario         Usuario   @relation(fields: [idUsuario], references: [idUsuario])
+  pallet          Pallet    @relation(fields: [idPallet], references: [idPallet])
+  posicionOrigen  Posicion? @relation("PosicionOrigen", fields: [idPosicionOrigen], references: [idPosicion])
+  posicionDestino Posicion? @relation("PosicionDestino", fields: [idPosicionDestino], references: [idPosicion])
+
+  @@map("movimiento")
+}
+
+// ─── Alertas y Parámetros ────────────────────────────────────────────────────
+
+model Parametro {
+  clave              String   @id @db.VarChar(100)
+  tipoDato           String   @map("tipo_dato") @db.VarChar(30)
+  valor              String   @db.VarChar(255)
+  descripcion        String?  @db.Text
+  fechaActualizacion DateTime @map("fecha_actualizacion") @db.DateTime(0)
+
+  // Relaciones
+  alertas Alerta[]
+
+  @@map("parametro")
+}
+
+model Alerta {
+  idAlerta       Int             @id @default(autoincrement()) @map("id_alerta")
+  idPallet       Int?            @map("id_pallet")
+  claveParametro String?         @map("clave_parametro") @db.VarChar(100)
+  tipoAlerta     String          @map("tipo_alerta") @db.VarChar(50)
+  estado         EstadoAlerta    @default(PENDIENTE)
+  mensaje        String          @db.Text
+  fechaCreacion  DateTime        @map("fecha_creacion") @db.DateTime(0)
+  prioridad      PrioridadAlerta @default(MEDIA)
+
+  // Relaciones
+  pallet    Pallet?    @relation(fields: [idPallet], references: [idPallet])
+  parametro Parametro? @relation(fields: [claveParametro], references: [clave])
+
+  @@map("alerta")
 }

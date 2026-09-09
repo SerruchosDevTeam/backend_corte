@@ -37,6 +37,7 @@ async function probarPrisma() {
                 idEnvase: nuevoEnvase.idEnvase,
                 cantidadProductos: 50,
                 fechaCreacion: new Date(),
+                fechaIngreso: new Date(),
                 fechaVencimiento: new Date('2027-12-31'),
             }
         });

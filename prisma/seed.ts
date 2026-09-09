@@ -1,139 +1,162 @@
-// prisma/seed.ts
-// Carga los datos iniciales del mock del frontend en la base de datos MySQL.
-// Ejecutar con: npx prisma db seed
-
-import { PrismaClient, EstiloCerveza, EstadoPallet, TipoEnvase, TipoActividad } from '@prisma/client';
+import { PrismaClient, EstadoPallet, TipoBodega, PrioridadAlerta, EstadoAlerta } from '@prisma/client';
+import { fakerES as faker } from '@faker-js/faker';
 
 const prisma = new PrismaClient();
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-const h = (hours: number) => new Date(Date.now() - hours * 3600000);
-const m = (mins: number)  => new Date(Date.now() - mins * 60000);
-
-// Mapear strings del frontend a enums de Prisma
-function mapEstilo(e: string): EstiloCerveza {
-  const map: Record<string, EstiloCerveza> = {
-    Lager: 'Lager', IPA: 'IPA', 'Ámbar': 'Ambar', Ambar: 'Ambar', Stout: 'Stout',
-  };
-  return map[e] ?? 'Lager';
-}
-function mapEstado(e: string): EstadoPallet {
-  const map: Record<string, EstadoPallet> = {
-    'En Cámara': 'EnCamara', 'En Camión': 'EnCamion', Despachado: 'Despachado',
-    Entregado: 'Entregado', Reservado: 'Reservado',
-  };
-  return map[e] ?? 'EnCamara';
-}
-
 async function main() {
-  console.log('🌱  Seeding database...');
+  console.log('Iniciando el borrado y seeding de la base de datos...');
 
-  // Limpiar tablas en orden (para respetar FK)
+  // 1. Limpiar la BD para no tener conflictos
+  // Orden importante por las Foreign Keys
+  await prisma.movimiento.deleteMany();
+  await prisma.alerta.deleteMany();
   await prisma.notaCalidad.deleteMany();
+  await prisma.palletPosicion.deleteMany();
   await prisma.pallet.deleteMany();
-  await prisma.activityEntry.deleteMany();
-  await prisma.config.deleteMany();
-  await prisma.temperatura.deleteMany();
+  await prisma.lote.deleteMany();
+  await prisma.tipoCerveza.deleteMany();
+  await prisma.tipoEnvase.deleteMany();
+  await prisma.posicion.deleteMany();
+  await prisma.bodega.deleteMany();
+  await prisma.auditoria.deleteMany();
+  await prisma.tipoUsuarioPermiso.deleteMany();
+  await prisma.permiso.deleteMany();
+  await prisma.usuario.deleteMany();
+  await prisma.tipoUsuario.deleteMany();
+  await prisma.parametro.deleteMany();
 
-  // ─── Pallets ─────────────────────────────────────────────────────────────
-  const pallets = [
-    { id: 'seed-1',  lote: '26-001', estilo: 'Lager', envase: 'Barril', fechaEnvasado: h(22),   posicion: { row: 0, col: 3, nivel: 1 }, estado: 'En Cámara', cantidad: 48, notasCalidad: ['Control temp. OK — 2.1°C al ingreso'] },
-    { id: 'seed-2',  lote: '26-002', estilo: 'Lager', envase: 'Barril', fechaEnvasado: h(19.5), posicion: { row: 0, col: 4, nivel: 1 }, estado: 'En Cámara', cantidad: 48 },
-    { id: 'seed-2b', lote: '26-003', estilo: 'IPA',   envase: 'Barril', fechaEnvasado: h(18.5), posicion: { row: 0, col: 4, nivel: 2 }, estado: 'En Cámara', cantidad: 48 },
-    { id: 'seed-2c', lote: '26-004', estilo: 'Ámbar', envase: 'Barril', fechaEnvasado: h(17.5), posicion: { row: 0, col: 4, nivel: 3 }, estado: 'En Cámara', cantidad: 48 },
-    { id: 'seed-3',  lote: '26-005', estilo: 'Lager', envase: 'Barril', fechaEnvasado: h(14),   posicion: { row: 0, col: 5, nivel: 1 }, estado: 'En Cámara', cantidad: 48 },
-    { id: 'seed-3b', lote: '26-006', estilo: 'Ámbar', envase: 'Barril', fechaEnvasado: h(13),   posicion: { row: 0, col: 5, nivel: 2 }, estado: 'En Cámara', cantidad: 48 },
-    { id: 'seed-3c', lote: '26-007', estilo: 'Stout', envase: 'Barril', fechaEnvasado: h(12),   posicion: { row: 0, col: 5, nivel: 3 }, estado: 'En Cámara', cantidad: 48 },
-    { id: 'seed-3d', lote: '26-008', estilo: 'Lager', envase: 'Barril', fechaEnvasado: h(11),   posicion: { row: 0, col: 5, nivel: 4 }, estado: 'En Cámara', cantidad: 48 },
-    { id: 'seed-5',  lote: '26-009', estilo: 'Ámbar', envase: 'Barril', fechaEnvasado: h(67),   posicion: { row: 0, col: 3 },           estado: 'En Cámara', cantidad: 40 },
-    { id: 'seed-8',  lote: '26-010', estilo: 'Lager', envase: 'Barril', fechaEnvasado: h(4),    posicion: { row: 1, col: 3 },           estado: 'En Camión', cantidad: 48 },
-    { id: 'seed-9',  lote: '26-011', estilo: 'Stout', envase: 'Barril', fechaEnvasado: h(62),   posicion: { row: 1, col: 4 },           estado: 'En Cámara', cantidad: 32 },
-    { id: 'seed-11', lote: '26-012', estilo: 'Ámbar', envase: 'Barril', fechaEnvasado: h(15),   posicion: { row: 1, col: 5 },           estado: 'En Cámara', cantidad: 40 },
-    { id: 'seed-13', lote: '26-013', estilo: 'Stout', envase: 'Barril', fechaEnvasado: h(28),   posicion: { row: 2, col: 3 },           estado: 'En Cámara', cantidad: 32 },
-    { id: 'seed-16', lote: '26-014', estilo: 'Lager', envase: 'Barril', fechaEnvasado: h(2),    posicion: { row: 2, col: 4 },           estado: 'En Cámara', cantidad: 48 },
-    { id: 'seed-18', lote: '26-015', estilo: 'IPA',   envase: 'Barril', fechaEnvasado: h(5),    posicion: { row: 2, col: 5 },           estado: 'En Cámara', cantidad: 36 },
-    { id: 'seed-4',  lote: '26-016', estilo: 'IPA',   envase: 'Lata',   fechaEnvasado: h(13),   posicion: { row: 0, col: 0, nivel: 1 }, estado: 'En Cámara', cantidad: 36 },
-    { id: 'seed-6',  lote: '26-017', estilo: 'Stout', envase: 'Lata',   fechaEnvasado: h(48),   posicion: { row: 0, col: 1 },           estado: 'En Cámara', cantidad: 32 },
-    { id: 'seed-7',  lote: '26-018', estilo: 'Ámbar', envase: 'Lata',   fechaEnvasado: h(63),   posicion: { row: 0, col: 2 },           estado: 'En Cámara', cantidad: 40 },
-    { id: 'seed-10', lote: '26-019', estilo: 'IPA',   envase: 'Lata',   fechaEnvasado: h(6),    posicion: { row: 1, col: 0 },           estado: 'En Cámara', cantidad: 36 },
-    { id: 'seed-12', lote: '26-020', estilo: 'Lager', envase: 'Lata',   fechaEnvasado: h(3),    posicion: { row: 1, col: 1 },           estado: 'En Cámara', cantidad: 48 },
-    { id: 'seed-14', lote: '26-021', estilo: 'IPA',   envase: 'Lata',   fechaEnvasado: h(10),   posicion: { row: 1, col: 2 },           estado: 'En Camión', cantidad: 36 },
-    { id: 'seed-15', lote: '26-022', estilo: 'Ámbar', envase: 'Lata',   fechaEnvasado: h(44),   posicion: { row: 2, col: 0 },           estado: 'En Cámara', cantidad: 40 },
-    { id: 'seed-17', lote: '26-023', estilo: 'Stout', envase: 'Lata',   fechaEnvasado: h(55),   posicion: { row: 2, col: 1 },           estado: 'En Cámara', cantidad: 32 },
-  ];
-
-  for (const p of pallets) {
-    await prisma.pallet.create({
-      data: {
-        id:            p.id,
-        lote:          p.lote,
-        estilo:        mapEstilo(p.estilo),
-        envase:        p.envase as TipoEnvase,
-        fechaEnvasado: p.fechaEnvasado,
-        posicionRow:   p.posicion.row,
-        posicionCol:   p.posicion.col,
-        posicionNivel: p.posicion.nivel ?? 1,
-        estado:        mapEstado(p.estado),
-        cantidad:      p.cantidad,
-        notasCalidad:  p.notasCalidad
-          ? { create: p.notasCalidad.map((texto: string) => ({ texto })) }
-          : undefined,
-      },
-    });
-  }
-  console.log(`✅  ${pallets.length} pallets creados`);
-
-  // ─── Actividad ───────────────────────────────────────────────────────────
-  const actividad = [
-    { id: 'seed-a1', tipo: 'Ingreso',    lote: '26-014', estilo: 'Lager', fechaHora: m(120), descripcion: 'Ingreso desde línea de envasado. Posición D5 asignada por sistema FIFO.', usuario: 'Yanet C.',    cantidad: 48 },
-    { id: 'seed-a2', tipo: 'Ingreso',    lote: '26-015', estilo: 'IPA',   fechaHora: m(300), descripcion: 'Ingreso de nuevo lote. Posición C6. Temperatura 2.0°C al ingreso.',      usuario: 'Jefe Planta', cantidad: 36 },
-    { id: 'seed-a3', tipo: 'Despacho',   lote: '26-010', estilo: 'Lager', fechaHora: m(180), descripcion: 'Despacho a Camión Norte. 48 cajas. Pedido Distribuidora Sur.',             usuario: 'Yanet C.',    cantidad: 48 },
-    { id: 'seed-a4', tipo: 'Nota',       lote: '26-017', estilo: 'Stout', fechaHora: m(240), descripcion: 'Control de temperatura: 2.1°C. Etiquetado correcto. Sin anomalías.',      usuario: 'Yanet C.' },
-    { id: 'seed-a5', tipo: 'Movimiento', lote: '26-012', estilo: 'Ámbar', fechaHora: m(360), descripcion: 'Movido de posición C5 a B6 por reorganización FIFO. Sin daños.',          usuario: 'Jefe Planta' },
-    { id: 'seed-a6', tipo: 'Ingreso',    lote: '26-023', estilo: 'Stout', fechaHora: m(420), descripcion: 'Ingreso desde línea 2. Posición C1. Lote con 32 cajas.',                  usuario: 'Jefe Planta', cantidad: 32 },
-    { id: 'seed-a7', tipo: 'Despacho',   lote: '26-021', estilo: 'IPA',   fechaHora: m(480), descripcion: 'Despacho a Camión Este. 36 cajas. Pedido Cliente A (urgente FIFO).',      usuario: 'Yanet C.',    cantidad: 36 },
-    { id: 'seed-a8', tipo: 'Ingreso',    lote: '26-009', estilo: 'Ámbar', fechaHora: m(660), descripcion: 'Ingreso lote Ámbar. Posición A4. Temperatura revisada OK.',               usuario: 'Yanet C.',    cantidad: 40 },
-  ];
-
-  for (const a of actividad) {
-    await prisma.activityEntry.create({
-      data: {
-        id:          a.id,
-        tipo:        a.tipo as TipoActividad,
-        lote:        a.lote,
-        estilo:      a.estilo,
-        fechaHora:   a.fechaHora,
-        descripcion: a.descripcion,
-        usuario:     a.usuario,
-        cantidad:    a.cantidad ?? null,
-      },
-    });
-  }
-  console.log(`✅  ${actividad.length} entradas de actividad creadas`);
-
-  // ─── Config ──────────────────────────────────────────────────────────────
-  await prisma.config.create({
+  // 2. Crear Bodegas y Posiciones
+  const bodega = await prisma.bodega.create({
     data: {
-      tempMin:           1.0,
-      tempMax:           4.0,
-      tempAlerta:        5.0,
-      alertasCritico:    6,
-      alertasPreventivo: 12,
-      limitesPorEstilo: { Lager: 24, IPA: 24, Ambar: 72, Stout: 72 },
+      nombre: 'Bodega Principal',
+      tipo: TipoBodega.CAMARA_FRIO_1,
+      capacidad: 500,
     },
   });
-  console.log('✅  Config creada');
 
-  // ─── Temperatura ─────────────────────────────────────────────────────────
-  await prisma.temperatura.create({ data: { valor: 2.1 } });
-  console.log('✅  Temperatura inicial creada');
+  const posiciones = [];
+  let posCount = 1;
+  for (let f = 1; f <= 5; f++) {
+    for (let c = 1; c <= 6; c++) {
+      if (posCount > 30) break;
+      const pos = await prisma.posicion.create({
+        data: {
+          idBodega: bodega.idBodega,
+          fila: `F${f}`,
+          columna: `C${c}`,
+          nivel: 1,
+          espacioFisico: `Pos-${posCount}`,
+        },
+      });
+      posiciones.push(pos);
+      posCount++;
+    }
+  }
 
-  console.log('\n🎉  Seed completado exitosamente!');
+  // 3. Crear Roles y Usuarios
+  const tiposUsuario = ['Jefe de Planta', 'Calidad', 'Ayudante', 'Reparto'].map(async (nombre) => 
+    prisma.tipoUsuario.create({ data: { nombreTipo: nombre } })
+  );
+  const roles = await Promise.all(tiposUsuario);
+
+  const usuarios = [];
+  for (let i = 0; i < 30; i++) {
+    const usr = await prisma.usuario.create({
+      data: {
+        rut: `${faker.number.int({ min: 10000000, max: 25000000 })}-${faker.number.int({ min: 0, max: 9 })}`,
+        nombre: faker.person.firstName(),
+        apellidoPaterno: faker.person.lastName(),
+        apellidoMaterno: faker.person.lastName(),
+        correo: faker.internet.email(),
+        contrasena: 'password123', // dummy
+        telefono: faker.phone.number(),
+        idTipoUsuario: roles[faker.number.int({ min: 0, max: roles.length - 1 })].idTipoUsuario,
+      }
+    });
+    usuarios.push(usr);
+  }
+
+  // 4. Crear Cervezas, Envases y Lotes
+  const estilos = ['IPA', 'Stout', 'Lager', 'Ambar', 'Kombucha'];
+  const cervezas = await Promise.all(estilos.map(e => 
+    prisma.tipoCerveza.create({
+      data: {
+        nombreCerveza: e,
+        vidaUtil: faker.number.int({ min: 30, max: 120 }),
+        horasMaxFueraACamara: 24
+      }
+    })
+  ));
+
+  const envasesNombres = ['Barril 30L', 'Barril 50L', 'Caja Latas', 'Petainer'];
+  const envases = await Promise.all(envasesNombres.map(e => 
+    prisma.tipoEnvase.create({ data: { nombreEnvase: e } })
+  ));
+
+  const lotes = [];
+  for (let i = 1; i <= 30; i++) {
+    const lote = await prisma.lote.create({
+      data: {
+        idCerveza: cervezas[faker.number.int({ min: 0, max: cervezas.length - 1 })].idCerveza,
+        codigoLote: `LOTE-${faker.string.alphanumeric(6).toUpperCase()}`,
+        fechaProducida: faker.date.recent({ days: 30 })
+      }
+    });
+    lotes.push(lote);
+  }
+
+  // 5. Crear Pallets (con IMAGEN)
+  const pallets = [];
+  const estadosPallet = Object.values(EstadoPallet);
+  
+  for (let i = 0; i < 30; i++) {
+    const pallet = await prisma.pallet.create({
+      data: {
+        idLote: lotes[i].idLote,
+        idEnvase: envases[faker.number.int({ min: 0, max: envases.length - 1 })].idEnvase,
+        cantidadProductos: faker.number.int({ min: 10, max: 100 }),
+        fechaCreacion: faker.date.recent({ days: 10 }),
+        fechaIngreso: faker.date.recent({ days: 5 }),
+        fechaVencimiento: faker.date.future({ years: 1 }),
+        estado: estadosPallet[faker.number.int({ min: 0, max: estadosPallet.length - 1 })],
+        imagen: faker.datatype.boolean() ? faker.image.urlLoremFlickr({ category: 'beer' }) : null,
+      }
+    });
+    pallets.push(pallet);
+  }
+
+  // 6. Crear Movimientos y Alertas
+  const prioridades = Object.values(PrioridadAlerta);
+  for (let i = 0; i < 30; i++) {
+    await prisma.movimiento.create({
+      data: {
+        idUsuario: usuarios[faker.number.int({ min: 0, max: usuarios.length - 1 })].idUsuario,
+        idPallet: pallets[faker.number.int({ min: 0, max: pallets.length - 1 })].idPallet,
+        idPosicionDestino: posiciones[i].idPosicion,
+        fechaMovimiento: faker.date.recent(),
+        cantidad: 1,
+        destino: 'Cámara 1'
+      }
+    });
+
+    await prisma.alerta.create({
+      data: {
+        idPallet: pallets[faker.number.int({ min: 0, max: pallets.length - 1 })].idPallet,
+        tipoAlerta: 'FEFO_WARNING',
+        mensaje: faker.lorem.sentence(),
+        prioridad: prioridades[faker.number.int({ min: 0, max: prioridades.length - 1 })],
+        estado: EstadoAlerta.PENDIENTE,
+        fechaCreacion: new Date()
+      }
+    });
+  }
+
+  console.log('¡Seed finalizado exitosamente! 🚀');
 }
 
 main()
   .catch((e) => {
-    console.error('❌  Error en seed:', e);
+    console.error(e);
     process.exit(1);
   })
   .finally(async () => {

@@ -86,9 +86,10 @@ model Pallet {
   idEnvase          Int          @map("id_envase")
   cantidadProductos Int          @map("cantidad_productos")
   fechaCreacion     DateTime     @map("fecha_creacion") @db.Date
-  fechaIngreso      DateTime?    @map("fecha_ingreso") @db.Date
+  fechaIngreso      DateTime     @map("fecha_ingreso") @db.Date
   fechaVencimiento  DateTime     @map("fecha_vencimiento") @db.Date
   estado            EstadoPallet @default(PATIO)
+  imagen            String?      @db.Text
 
   // Relaciones
   lote           Lote            @relation(fields: [idLote], references: [idLote])

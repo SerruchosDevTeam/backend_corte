@@ -3,5 +3,5 @@ dist
 .env
 .git
 .gitignore
-npm-debug.log
+pnpm-debug.log
 *.tsbuildinfo

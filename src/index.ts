@@ -9,7 +9,7 @@ import cors from 'cors';
 import healthRouter from './routes/health';
 import usuariosRouter from './routes/usuarios';
 import authRouter from './routes/auth';
-
+import warehousesRouter from './routes/warehouses';
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
@@ -43,6 +43,9 @@ app.use('/api/usuarios', usuariosRouter);
 // Autenticación
 app.use('/api/auth', authRouter);
 
+// US-09 — Gemelo Digital: grilla de bodegas
+app.use('/api/warehouses', warehousesRouter);
+
 // También montamos sin prefijo /api para flexibilidad
 
 
@@ -56,7 +59,8 @@ app.listen(PORT, () => {
   console.log(`\n🍺  C.O.R.T.E. Backend corriendo en http://localhost:${PORT}`);
   console.log(`📦  Endpoints disponibles:`);
 
-  console.log(`    GET    /health\n`);
+  console.log(`    GET    /health`);
+  console.log(`    GET    /api/warehouses/:id/grid\n`);
 });
 
 export default app;

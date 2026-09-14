@@ -8,6 +8,8 @@ import cors from 'cors';
 
 import healthRouter from './routes/health';
 import usuariosRouter from './routes/usuarios';
+import authRouter from './routes/auth';
+
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
@@ -37,6 +39,9 @@ app.use('/api/health', healthRouter);
 
 // TESTEO ZOD USUARIOS
 app.use('/api/usuarios', usuariosRouter);
+
+// Autenticación
+app.use('/api/auth', authRouter);
 
 // También montamos sin prefijo /api para flexibilidad
 

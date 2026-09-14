@@ -1,5 +1,6 @@
 import { PrismaClient, EstadoPallet, TipoBodega, PrioridadAlerta, EstadoAlerta } from '@prisma/client';
 import { fakerES as faker } from '@faker-js/faker';
+import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
@@ -54,13 +55,35 @@ async function main() {
   }
 
   // 3. Crear Roles y Usuarios
-  const tiposUsuario = ['Jefe de Planta', 'Calidad', 'Ayudante', 'Reparto'].map(async (nombre) => 
-    prisma.tipoUsuario.create({ data: { nombreTipo: nombre } })
-  );
-  const roles = await Promise.all(tiposUsuario);
+  const rolJefe = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Jefe de planta' } });
+  const rolReparto = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Personal de reparto' } });
+  const rolCalidad = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Calidad' } });
+  const rolAyudante = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Ayudante' } });
+
+  const roles = [rolJefe, rolReparto, rolCalidad, rolAyudante];
+
+  // Hashear contraseñas con bcrypt (Capa de Seguridad 1)
+  const passYanet = await bcrypt.hash('123', 10);
+  const passDummy = await bcrypt.hash('password123', 10);
 
   const usuarios = [];
-  for (let i = 0; i < 30; i++) {
+
+  // Usuario 1: Yanet Cares (Jefe de Planta)
+  const yanet = await prisma.usuario.create({
+    data: {
+      rut: '215352412',
+      nombre: 'Yanet',
+      apellidoPaterno: 'Cares',
+      correo: 'yanet.cares@cuellonegro.cl',
+      contrasena: passYanet,
+      telefono: '912345678',
+      idTipoUsuario: rolJefe.idTipoUsuario,
+    },
+  });
+  usuarios.push(yanet);
+
+  // Usuarios adicionales aleatorios con contraseña segura
+  for (let i = 0; i < 28; i++) {
     const usr = await prisma.usuario.create({
       data: {
         rut: `${faker.number.int({ min: 10000000, max: 25000000 })}-${faker.number.int({ min: 0, max: 9 })}`,
@@ -68,17 +91,18 @@ async function main() {
         apellidoPaterno: faker.person.lastName(),
         apellidoMaterno: faker.person.lastName(),
         correo: faker.internet.email(),
-        contrasena: 'password123', // dummy
+        contrasena: passDummy,
         telefono: faker.phone.number(),
         idTipoUsuario: roles[faker.number.int({ min: 0, max: roles.length - 1 })].idTipoUsuario,
-      }
+      },
     });
     usuarios.push(usr);
   }
 
+
   // 4. Crear Cervezas, Envases y Lotes
   const estilos = ['IPA', 'Stout', 'Lager', 'Ambar', 'Kombucha'];
-  const cervezas = await Promise.all(estilos.map(e => 
+  const cervezas = await Promise.all(estilos.map(e =>
     prisma.tipoCerveza.create({
       data: {
         nombreCerveza: e,
@@ -89,7 +113,7 @@ async function main() {
   ));
 
   const envasesNombres = ['Barril 30L', 'Barril 50L', 'Caja Latas', 'Petainer'];
-  const envases = await Promise.all(envasesNombres.map(e => 
+  const envases = await Promise.all(envasesNombres.map(e =>
     prisma.tipoEnvase.create({ data: { nombreEnvase: e } })
   ));
 
@@ -108,7 +132,7 @@ async function main() {
   // 5. Crear Pallets (con IMAGEN)
   const pallets = [];
   const estadosPallet = Object.values(EstadoPallet);
-  
+
   for (let i = 0; i < 30; i++) {
     const pallet = await prisma.pallet.create({
       data: {

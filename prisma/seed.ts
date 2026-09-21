@@ -1,6 +1,6 @@
 import { PrismaClient, EstadoPallet, TipoBodega } from '@prisma/client';
 import { fakerES as faker } from '@faker-js/faker';
-import bcrypt from 'bcryptjs';
+import * as bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 

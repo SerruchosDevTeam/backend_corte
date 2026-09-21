@@ -10,6 +10,7 @@ import healthRouter from './routes/health';
 import usuariosRouter from './routes/usuarios';
 import authRouter from './routes/auth';
 import warehousesRouter from './routes/warehouses';
+import palletsRouter from './routes/pallets';
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
@@ -46,6 +47,10 @@ app.use('/api/auth', authRouter);
 // US-09 — Gemelo Digital: grilla de bodegas
 app.use('/api/warehouses', warehousesRouter);
 
+// US-04 - Gestion de ingresos, lista de ingresos
+app.use('/api/pallets',palletsRouter);
+
+
 // También montamos sin prefijo /api para flexibilidad
 
 
@@ -60,7 +65,8 @@ app.listen(PORT, () => {
   console.log(`📦  Endpoints disponibles:`);
 
   console.log(`    GET    /health`);
-  console.log(`    GET    /api/warehouses/:id/grid\n`);
+  console.log(`    GET    /api/warehouses/:id/grid`);
+  console.log(`    GET    /api/pallets/lista\n`);
 });
 
 export default app;

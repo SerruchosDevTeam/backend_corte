@@ -67,6 +67,7 @@ app.listen(PORT, () => {
   console.log(`    GET    /health`);
   console.log(`    GET    /api/warehouses/:id/grid`);
   console.log(`    GET    /api/pallets/lista\n`);
+  console.log(`    POST   /api/pallets (nuevo ingreso)\n`);
 });
 
 export default app;

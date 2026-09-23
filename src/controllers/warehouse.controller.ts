@@ -58,7 +58,18 @@ interface WarehouseGridResponse {
 export const getWarehouseGrid = async (req: Request, res: Response): Promise<void> => {
   try {
     const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const warehouseId = parseInt(rawId, 10);
+    let warehouseId = parseInt(rawId, 10);
+
+    if (rawId === 'main') {
+      const bodegaPrincipal = await prisma.bodega.findFirst({
+        where: { tipo: 'CAMARA_FRIO_1' },
+      });
+      if (!bodegaPrincipal) {
+        sendError(res, 'Cámara principal no encontrada', 404);
+        return;
+      }
+      warehouseId = bodegaPrincipal.idBodega;
+    }
 
     if (isNaN(warehouseId) || warehouseId <= 0) {
       sendError(res, 'ID de bodega inválido', 400);

@@ -6,6 +6,7 @@ import express from 'express';
 import cors from 'cors';
 
 
+import profileRouter from './routes/profile';
 import healthRouter from './routes/health';
 import usuariosRouter from './routes/usuarios';
 import authRouter from './routes/auth';
@@ -38,11 +39,12 @@ app.use('/health', healthRouter);
 
 app.use('/api/health', healthRouter);
 
-// TESTEO ZOD USUARIOS
+// Administración de usuarios persistida en MySQL
 app.use('/api/usuarios', usuariosRouter);
 
 // Autenticación
 app.use('/api/auth', authRouter);
+app.use('/api/profile', profileRouter);
 
 // US-09 — Gemelo Digital: grilla de bodegas
 app.use('/api/warehouses', warehousesRouter);

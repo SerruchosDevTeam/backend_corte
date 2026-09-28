@@ -12,6 +12,7 @@ import usuariosRouter from './routes/usuarios';
 import authRouter from './routes/auth';
 import warehousesRouter from './routes/warehouses';
 import palletsRouter from './routes/pallets';
+import actividadRouter from './routes/actividad';
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
@@ -50,8 +51,10 @@ app.use('/api/profile', profileRouter);
 app.use('/api/warehouses', warehousesRouter);
 
 // US-04 - Gestion de ingresos, lista de ingresos
-app.use('/api/pallets',palletsRouter);
+app.use('/api/pallets', palletsRouter);
 
+//
+app.use('/api/actividad', actividadRouter);
 
 // También montamos sin prefijo /api para flexibilidad
 

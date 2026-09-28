@@ -18,10 +18,10 @@ test('último jefe: desactivación y cambio de cargo protegidos', async () => {
     },
     tipoUsuario: { findFirst: async () => ({ idTipoUsuario: 3 }) },
   };
-  const call = async (method: string, path: string, body: unknown) => {
+  const call = async (method: string, path: string, body: unknown, actor = 2) => {
     const handler = (router as any).stack.find((layer: any) => layer.route?.path === path && layer.route.methods[method]).route.stack[0].handle;
     const res: any = { code: 200, status(code: number) { this.code = code; return this; }, json(body: unknown) { this.body = body; return this; } };
-    await handler({ params: { id: '1' }, user: { idUsuario: 1 }, body }, res);
+    await handler({ params: { id: '1' }, user: { idUsuario: actor }, body }, res);
     return res;
   };
   try {
@@ -34,6 +34,8 @@ test('último jefe: desactivación y cambio de cargo protegidos', async () => {
     res = await call('put', '/:id', form); assert.equal(res.code, 409); assert.equal(writes, 0);
     res = await call('put', '/:id', { ...form, id_tipo_usuario: 'Jefe de plata', estado: false }); assert.equal(res.code, 409);
     count = 3;
+    res = await call('patch', '/:id/estado', { estado: false }, 1); assert.equal(res.code, 403);
+    res = await call('put', '/:id', { ...form, estado: false }, 1); assert.equal(res.code, 403);
     res = await call('patch', '/:id/estado', { estado: false }); assert.equal(res.code, 200);
     count = 2;
     res = await call('put', '/:id', form); assert.equal(res.code, 200);

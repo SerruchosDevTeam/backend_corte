@@ -112,6 +112,7 @@ router.put('/:id', async (req, res) => {
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) return sendError(res, parsed.error.issues.map(issue => issue.message).join(' '), 400);
   const data = parsed.data;
+  if (id === req.user!.idUsuario && !data.estado) return sendError(res, 'No puedes desactivar tu propia cuenta.', 403);
   const nombreTipo = data.id_tipo_usuario === 'Jefe de plata' ? 'Jefe de planta' : data.id_tipo_usuario;
   try {
     const passwordHash = data.password ? await bcrypt.hash(data.password, 12) : undefined;
@@ -153,6 +154,7 @@ router.patch('/:id/estado', async (req, res) => {
   if (!Number.isSafeInteger(id) || id <= 0) return sendError(res, 'Identificador inválido.', 400);
   const parsed = estadoSchema.safeParse(req.body);
   if (!parsed.success) return sendError(res, 'El estado debe ser verdadero o falso.', 400);
+  if (id === req.user!.idUsuario && !parsed.data.estado) return sendError(res, 'No puedes desactivar tu propia cuenta.', 403);
   try {
     const user = await changeUser(async (tx) => {
       const current = await tx.usuario.findUnique({ where: { idUsuario: id }, include: { tipoUsuario: true } });

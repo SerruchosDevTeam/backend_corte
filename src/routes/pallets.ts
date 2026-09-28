@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import operationsRouter from './pallet-operations';
 import { crearPallet, getListaIngresos } from '../controllers/pallet.controller';
 
 
@@ -11,5 +12,7 @@ router.get('/lista', getListaIngresos);
 
 // POST /api/pallets — Ingresa un nuevo pallet desde el modal
 router.post('/', crearPallet);
+
+router.use(operationsRouter);
 
 export default router;

@@ -7,6 +7,7 @@ import cors from 'cors';
 
 
 import profileRouter from './routes/profile';
+import configRouter from './routes/config';
 import healthRouter from './routes/health';
 import usuariosRouter from './routes/usuarios';
 import authRouter from './routes/auth';
@@ -45,6 +46,7 @@ app.use('/api/usuarios', usuariosRouter);
 // Autenticación
 app.use('/api/auth', authRouter);
 app.use('/api/profile', profileRouter);
+app.use('/api/config', configRouter);
 
 // US-09 — Gemelo Digital: grilla de bodegas
 app.use('/api/warehouses', warehousesRouter);

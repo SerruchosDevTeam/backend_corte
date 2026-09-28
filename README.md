@@ -67,3 +67,17 @@ Pruebas: `node --require tsx/cjs --test tests/profile-inventory.test.ts tests/us
 
 La edición también impide cambiar el cargo del último jefe de planta activo.
 Ambas operaciones usan una transacción Serializable con reintento de conflictos.
+
+### Configuración
+
+`/api/config` requiere un token Bearer y un jefe de planta activo, verificado en la BD.
+
+- `GET /envases`, `POST /envases`, `PUT /envases/:id`: nombre y estado (`nombreEnvase`, `activo`).
+- `GET /cervezas`, `POST /cervezas`, `PUT /cervezas/:id`: nombre, vida útil en días, máximo fuera de cámara en horas y estado (`nombreCerveza`, `vidaUtil`, `horasMaxFueraACamara`, `activo`).
+- `GET /alertas`, `POST /alertas`, `PUT /alertas/:clave`: catálogo de reglas de stock mínimo/máximo, vencimiento y orden FEFO/FIFO.
+
+Los catálogos usan `tipo_envase` y `tipo_cerveza`; no requieren migraciones ni ejecutar nuevamente el seed. Los registros se desactivan sin borrar sus relaciones históricas. Cambiar la vida útil no recalcula el vencimiento de pallets existentes.
+
+Las reglas de alertas se almacenan como JSON en `parametro`, bajo claves `CONFIG_ALERTA_…`. Las cuatro reglas iniciales aparecen sin configurar/inactivas hasta guardarlas. Este catálogo no está conectado aún a la evaluación automática de alertas ni reemplaza los parámetros operativos anteriores. La tabla de permisos del frontend muestra los accesos actuales a las secciones por cargo y es solo de consulta.
+
+Pruebas: `node --import tsx --test tests/*.test.ts`.

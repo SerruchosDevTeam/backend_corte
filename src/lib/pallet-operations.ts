@@ -13,6 +13,7 @@ const cell = (a: Location, b: Location) => a.row === b.row && a.col === b.col;
 
 export async function palletOperation(actorId: number, operation:
   | { kind: 'dispatch'; id: number; destino: string }
+  | { kind: 'dispatch-many'; ids: number[]; destino: string }
   | { kind: 'move'; moves: Move[]; expected?: Move[]; nota?: string }, client = prisma) {
   return client.$transaction(async tx => {
     const actor = await tx.usuario.findUnique({ where: { idUsuario: actorId }, include: { tipoUsuario: true } });
@@ -39,8 +40,13 @@ export async function palletOperation(actorId: number, operation:
         .forEach((p, i) => { p.posicion = { ...p.posicion, nivel: i + 1 }; });
     };
     const now = new Date();
-    if (operation.kind === 'dispatch') {
-      const item = items.find(p => p.id === operation.id);
+    if (operation.kind === 'dispatch' || operation.kind === 'dispatch-many') {
+      const ids = operation.kind === 'dispatch' ? [operation.id] : operation.ids;
+      if (!ids.length || new Set(ids).size !== ids.length || ids.some(id => !items.some(p => p.id === id && p.entry.pallet.estado === 'EN_CAMARA'))) {
+        throw new PalletOperationError('Uno de los pallets seleccionados ya salió o no está en cámara. Actualiza la lista. No se despachó ningún pallet.');
+      }
+      for (const id of ids) {
+      const item = items.find(p => p.id === id);
       if (!item || item.entry.pallet.estado !== 'EN_CAMARA') throw new PalletOperationError('El pallet ya salió o no está en la cámara. Actualiza la lista.');
       // Estado, liberación de espacio y registro se confirman juntos.
       await tx.pallet.update({ where: { idPallet: item.id }, data: { estado: 'EN_CAMION' } });
@@ -48,6 +54,7 @@ export async function palletOperation(actorId: number, operation:
       await tx.movimiento.create({ data: { idUsuario: actorId, idPallet: item.id, idPosicionOrigen: item.entry.idPosicion, fechaMovimiento: now, cantidad: item.entry.cantidad, destino: operation.destino } });
       items = items.filter(p => p.id !== item.id);
       compact(item.posicion);
+      }
     } else {
       for (const move of operation.moves) {
         const item = items.find(p => p.id === move.id);

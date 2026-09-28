@@ -59,3 +59,21 @@ test('reorganización inválida revierte todo; cambios concurrentes y permisos s
   await assert.rejects(palletOperation(5, { kind: 'dispatch', id: 1, destino: 'Cliente' }, mock.db), /no está activa/);
   assert.deepEqual(mock.state(), before);
 });
+
+test('despacho múltiple confirma todas las salidas y compacta la cámara', async () => {
+  const mock = database();
+  await palletOperation(5, { kind: 'dispatch-many', ids: [1, 3], destino: 'Distribuidora Sur' }, mock.db);
+  assert.equal(mock.state().status, 'EN_CAMION');
+  assert.deepEqual(mock.state().entries.map(p => p.idPallet), [2]);
+  assert.equal(mock.state().entries[0].idPosicion, 31);
+  const dispatched = mock.state().movements.filter(m => m.destino);
+  assert.deepEqual(dispatched.map(m => m.idPallet), [1, 3]);
+  assert.ok(dispatched.every(m => m.destino === 'Distribuidora Sur' && m.idUsuario === 5));
+});
+test('despacho múltiple inválido no guarda salidas parciales', async () => {
+  for (const ids of [[1, 999], [1, 1], []]) {
+    const mock = database(); const before = structuredClone(mock.state());
+    await assert.rejects(palletOperation(5, { kind: 'dispatch-many', ids, destino: 'Cliente' }, mock.db), /No se despachó/);
+    assert.deepEqual(mock.state(), before);
+  }
+});

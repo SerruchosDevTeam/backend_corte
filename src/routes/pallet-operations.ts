@@ -23,6 +23,12 @@ router.post('/reorganizar', async (req, res) => {
   try { return sendSuccess(res, await palletOperation(req.user!.idUsuario, { kind: 'move', moves: data.data.movimientos, expected: data.data.esperado })); }
   catch (error) { return failure(res, error); }
 });
+router.post('/despachar-varios', async (req, res) => {
+  const data = z.object({ ids: z.array(id).min(1).max(200).refine(ids => new Set(ids).size === ids.length), destino: z.string().trim().min(1).max(150) }).strict().safeParse(req.body);
+  if (!data.success) return sendError(res, 'Selecciona pallets distintos e indica un destino de hasta 150 caracteres.', 400);
+  try { return sendSuccess(res, await palletOperation(req.user!.idUsuario, { kind: 'dispatch-many', ...data.data })); }
+  catch (error) { return failure(res, error); }
+});
 router.post('/:id/despacho', async (req, res) => {
   const parsedId = id.safeParse(Number(req.params.id));
   const data = z.object({ destino: z.string().trim().min(1).max(150) }).strict().safeParse(req.body);

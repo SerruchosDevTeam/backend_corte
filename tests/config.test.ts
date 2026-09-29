@@ -9,6 +9,7 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
   const envases = { findMany: prisma.tipoEnvase.findMany, create: prisma.tipoEnvase.create, update: prisma.tipoEnvase.update };
   const cervezas = { findMany: prisma.tipoCerveza.findMany, create: prisma.tipoCerveza.create, update: prisma.tipoCerveza.update };
   const parametros = { findMany: prisma.parametro.findMany, upsert: prisma.parametro.upsert, update: prisma.parametro.update };
+  const transaction = prisma.$transaction;
   const findUser = prisma.usuario.findUnique;
   const response = () => ({ code: 200, body: null as any, status(code: number) { this.code = code; return this; }, json(body: unknown) { this.body = body; return this; } });
   const call = async (method: string, path: string, body?: unknown, params = {}) => {
@@ -42,18 +43,46 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
     prisma.tipoEnvase.update = (async () => { throw new Prisma.PrismaClientKnownRequestError('missing', { code: 'P2025', clientVersion: '5.22.0' }); }) as any;
     assert.equal((await call('put', '/envases/:id', { nombreEnvase: 'Botella', activo: true }, { id: '8' })).code, 404);
     prisma.parametro.findMany = (async () => []) as any;
-    assert.equal((await call('get', '/alertas')).body.data.length, 4);
+    assert.equal((await call('get', '/alertas')).body.data.length, 0);
     let stored: any;
     prisma.parametro.upsert = (async ({ create }: any) => { stored = create; return create; }) as any;
+    prisma.parametro.update = (async ({ where, data }: any) => { stored = { clave: where.clave, ...data }; return stored; }) as any;
     const alerta = { nombre: 'Stock mínimo', tipo: 'STOCK_MINIMO', valor: 10, orden: 'FEFO', activo: true };
     assert.equal((await call('put', '/alertas/:clave', alerta, { clave: 'CONFIG_ALERTA_STOCK_MINIMO' })).code, 200);
     prisma.parametro.findMany = (async () => [stored]) as any;
     result = await call('get', '/alertas');
-    assert.equal(result.body.data.length, 4);
+    assert.equal(result.body.data.length, 1);
     assert.equal(result.body.data.find((row: any) => row.clave === stored.clave).valor, 10);
     assert.equal((await call('post', '/alertas', { ...alerta, valor: null })).code, 400);
     assert.equal((await call('put', '/alertas/:clave', alerta, { clave: 'ALERTA_CRITICA_HORAS' })).code, 400);
     assert.equal((await call('post', '/alertas', { ...alerta, tipo: 'ORDEN', valor: null, orden: 'FIFO' })).code, 201);
+    // El cambio de estado conserva los demás datos persistidos.
+    for (const [resource, model, idField] of [['envases', prisma.tipoEnvase, 'idEnvase'], ['cervezas', prisma.tipoCerveza, 'idCerveza']] as const) {
+      let payload: any;
+      model.update = (async (args: any) => { payload = args; return { [idField]: 8, ...args.data }; }) as any;
+      for (const activo of [false, true]) {
+        result = await call('patch', `/${resource}/:id/estado`, { activo }, { id: '8' });
+        assert.equal(result.code, 200);
+        assert.deepEqual(payload, { where: { [idField]: 8 }, data: { activo } });
+      }
+      assert.equal((await call('patch', `/${resource}/:id/estado`, { activo: 'false' }, { id: '8' })).code, 400);
+      assert.equal((await call('patch', `/${resource}/:id/estado`, { activo: false, nombre: 'otro' }, { id: '8' })).code, 400);
+      assert.equal((await call('patch', `/${resource}/:id/estado`, { activo: false }, { id: '-1' })).code, 400);
+    }
+    const persisted = { ...alerta, nombre: 'Nombre actualizado en BD', valor: 25 };
+    let updatedAlert: any;
+    prisma.$transaction = (async (callback: any) => callback({ parametro: {
+      findUnique: async () => ({ valor: JSON.stringify(persisted) }),
+      update: async ({ data }: any) => { updatedAlert = JSON.parse(data.valor); },
+    } })) as any;
+    for (const activo of [false, true]) {
+      result = await call('patch', '/alertas/:clave/estado', { activo }, { clave: 'CONFIG_ALERTA_STOCK_MINIMO' });
+      assert.equal(result.code, 200);
+      assert.deepEqual(updatedAlert, { ...persisted, activo });
+    }
+    assert.equal((await call('patch', '/alertas/:clave/estado', { activo: false }, { clave: 'OTRO_PARAMETRO' })).code, 400);
+    prisma.$transaction = (async (callback: any) => callback({ parametro: { findUnique: async () => null } })) as any;
+    assert.equal((await call('patch', '/alertas/:clave/estado', { activo: true }, { clave: 'CONFIG_ALERTA_INEXISTENTE' })).code, 404);
     const auth = (router as any).stack[0].handle;
     const unauthorized = response(); auth({ headers: {} }, unauthorized, () => assert.fail('No debe continuar sin token'));
     assert.equal(unauthorized.code, 401);
@@ -66,6 +95,7 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
     }
   } finally {
     Object.assign(prisma.tipoEnvase, envases); Object.assign(prisma.tipoCerveza, cervezas); Object.assign(prisma.parametro, parametros);
+    prisma.$transaction = transaction;
     prisma.usuario.findUnique = findUser;
     await prisma.$disconnect();
   }

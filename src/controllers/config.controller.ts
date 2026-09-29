@@ -60,3 +60,17 @@ function saveAlerta(updating: boolean): RequestHandler {
 
 export const createAlerta: RequestHandler = saveAlerta(false);
 export const updateAlerta: RequestHandler = saveAlerta(true);
+
+export function changeEstado(resource: 'envases' | 'cervezas' | 'alertas'): RequestHandler {
+  return async (req, res) => {
+    const id = String(req.params.id ?? req.params.clave ?? '');
+    const validId = resource === 'alertas'
+      ? id.startsWith('CONFIG_ALERTA_') && id.length <= 100
+      : Number.isSafeInteger(Number(id)) && Number(id) > 0;
+    if (!validId || typeof req.body?.activo !== 'boolean' || Object.keys(req.body).some(key => key !== 'activo')) {
+      return sendError(res, 'Indique un identificador válido y el estado activo o inactivo.', 400);
+    }
+    try { return sendSuccess(res, await configService.setEstado(resource, id, req.body.activo)); }
+    catch (error) { return failure(res, error); }
+  };
+}

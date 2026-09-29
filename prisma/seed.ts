@@ -120,10 +120,12 @@ async function main() {
 
   console.log('👥 Creando roles y usuarios...');
 
-  const rolJefe = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Jefe de Planta' } });
+  // Los nombres deben coincidir con TIPO_A_ROL (auth.service.ts) e isPlantChief (user-state.service.ts).
+  const rolJefe = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Jefe de planta' } });
   const rolReparto = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Personal de reparto' } });
   const rolCalidad = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Calidad' } });
   const rolAyudante = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Ayudante' } });
+  const rolEncargado = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Encargado' } });
 
   const passYanet = await bcrypt.hash('123', 10);
   const passDummy = await bcrypt.hash('password123', 10);
@@ -159,6 +161,18 @@ async function main() {
       correo: 'diego@cuellonegro.cl',
       contrasena: passDummy,
       idTipoUsuario: rolReparto.idTipoUsuario,
+    },
+  });
+
+  // Usuario de prueba para el rol ENCARGADO
+  await prisma.usuario.create({
+    data: {
+      rut: '17444555-9',
+      nombre: 'Camila',
+      apellidoPaterno: 'Muñoz',
+      correo: 'camila@cuellonegro.cl',
+      contrasena: passDummy,
+      idTipoUsuario: rolEncargado.idTipoUsuario,
     },
   });
 
@@ -359,7 +373,7 @@ async function main() {
   console.log('   Resumen:');
   console.log(`   - 3 bodegas (Bodega 1, Bodega 2, Patio)`);
   console.log(`   - ${totalPosiciones} posiciones en Bodega 1 + 6 en Bodega 2`);
-  console.log(`   - 4 roles, 4 usuarios`);
+  console.log(`   - 5 roles, 4 usuarios`);
   console.log(`   - 5 estilos de cerveza, 4 tipos de envase`);
   console.log(`   - 23 lotes, ${palletsSeed.length} pallets posicionados`);
   console.log(`   - ${parametros.length} parámetros del sistema`);

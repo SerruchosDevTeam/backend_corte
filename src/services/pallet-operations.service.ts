@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
-import { prisma } from './prisma';
-import { isPlantChief } from './user-state';
-import { mapEnvaseToFrontend } from './mappers';
+import { prisma } from '../lib/prisma';
+import { isPlantChief } from './user-state.service';
+import { mapEnvaseToFrontend } from '../lib/mappers';
 
 export class PalletOperationError extends Error {
   constructor(message: string, public status = 409) { super(message); }
@@ -46,14 +46,14 @@ export async function palletOperation(actorId: number, operation:
         throw new PalletOperationError('Uno de los pallets seleccionados ya salió o no está en cámara. Actualiza la lista. No se despachó ningún pallet.');
       }
       for (const id of ids) {
-      const item = items.find(p => p.id === id);
-      if (!item || item.entry.pallet.estado !== 'EN_CAMARA') throw new PalletOperationError('El pallet ya salió o no está en la cámara. Actualiza la lista.');
-      // Estado, liberación de espacio y registro se confirman juntos.
-      await tx.pallet.update({ where: { idPallet: item.id }, data: { estado: 'EN_CAMION' } });
-      await tx.palletPosicion.delete({ where: { idPallet: item.id } });
-      await tx.movimiento.create({ data: { idUsuario: actorId, idPallet: item.id, idPosicionOrigen: item.entry.idPosicion, fechaMovimiento: now, cantidad: item.entry.cantidad, destino: operation.destino } });
-      items = items.filter(p => p.id !== item.id);
-      compact(item.posicion);
+        const item = items.find(p => p.id === id);
+        if (!item || item.entry.pallet.estado !== 'EN_CAMARA') throw new PalletOperationError('El pallet ya salió o no está en la cámara. Actualiza la lista.');
+        // Estado, liberación de espacio y registro se confirman juntos.
+        await tx.pallet.update({ where: { idPallet: item.id }, data: { estado: 'EN_CAMION' } });
+        await tx.palletPosicion.delete({ where: { idPallet: item.id } });
+        await tx.movimiento.create({ data: { idUsuario: actorId, idPallet: item.id, idPosicionOrigen: item.entry.idPosicion, fechaMovimiento: now, cantidad: item.entry.cantidad, destino: operation.destino } });
+        items = items.filter(p => p.id !== item.id);
+        compact(item.posicion);
       }
     } else {
       for (const move of operation.moves) {

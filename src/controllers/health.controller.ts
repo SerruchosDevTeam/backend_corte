@@ -1,16 +1,10 @@
 import { Request, Response } from 'express';
 import { sendSuccess, sendError } from '../lib/apiResponse';
-import { prisma } from '../lib/prisma';
+import { checkHealth } from '../services/health.service';
 
 export const getHealth = async (req: Request, res: Response) => {
   try {
-    // Check DB connection
-    await prisma.$queryRaw`SELECT 1`;
-    
-    return sendSuccess(res, { 
-      status: 'OK', 
-      database: 'Connected' 
-    });
+    return sendSuccess(res, await checkHealth());
   } catch (error) {
     console.error('Health Check Error:', error);
     return sendError(res, {

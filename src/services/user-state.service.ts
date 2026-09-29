@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { prisma } from './prisma';
+import { prisma } from '../lib/prisma';
 
 export class UserChangeError extends Error {
   constructor(message: string, public status = 409) { super(message); }

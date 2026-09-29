@@ -1,0 +1,62 @@
+import { RequestHandler, Response } from 'express';
+import { sendError, sendSuccess } from '../lib/apiResponse';
+import { ServiceError, prismaErrorCode } from '../lib/service-error';
+import { envaseSchema, cervezaSchema, alertSchema } from '../schemas/config.schema';
+import * as configService from '../services/config.service';
+
+function failure(res: Response, error: unknown) {
+  if (error instanceof ServiceError) return sendError(res, error.message, error.status);
+  if (prismaErrorCode(error) === 'P2002') return sendError(res, 'Ya existe un registro con ese nombre.', 409);
+  if (prismaErrorCode(error) === 'P2025') return sendError(res, 'El registro ya no existe. Actualice la página.', 404);
+  return sendError(res, 'No se pudo guardar la configuración.', 500);
+}
+
+export const listEnvases: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await configService.listEnvases()); }
+  catch { return sendError(res, 'No se pudieron cargar los envases.', 500); }
+};
+
+export const listCervezas: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await configService.listCervezas()); }
+  catch { return sendError(res, 'No se pudieron cargar las cervezas.', 500); }
+};
+
+function saveCatalog(resource: 'envases' | 'cervezas', updating: boolean): RequestHandler {
+  return async (req, res) => {
+    const id = Number('id' in req.params ? req.params.id : undefined);
+    if (updating && (!Number.isSafeInteger(id) || id < 1)) return sendError(res, 'Identificador inválido.', 400);
+    try {
+      if (resource === 'envases') {
+        const parsed = envaseSchema.safeParse(req.body);
+        if (!parsed.success) return sendError(res, 'Ingrese un nombre de envase válido (hasta 100 caracteres) y su estado.', 400);
+        return sendSuccess(res, await configService.saveEnvase(parsed.data, updating ? id : undefined), updating ? 200 : 201);
+      }
+      const parsed = cervezaSchema.safeParse(req.body);
+      if (!parsed.success) return sendError(res, 'Ingrese un nombre válido, vida útil y horas fuera de cámara como enteros positivos.', 400);
+      return sendSuccess(res, await configService.saveCerveza(parsed.data, updating ? id : undefined), updating ? 200 : 201);
+    } catch (error) { return failure(res, error); }
+  };
+}
+
+export const createEnvase: RequestHandler = saveCatalog('envases', false);
+export const updateEnvase: RequestHandler = saveCatalog('envases', true);
+export const createCerveza: RequestHandler = saveCatalog('cervezas', false);
+export const updateCerveza: RequestHandler = saveCatalog('cervezas', true);
+
+export const listAlertas: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await configService.listAlertas()); }
+  catch { return sendError(res, 'No se pudieron cargar los tipos de alerta.', 500); }
+};
+
+function saveAlerta(updating: boolean): RequestHandler {
+  return async (req, res) => {
+    const parsed = alertSchema.safeParse(req.body);
+    if (!parsed.success) return sendError(res, 'Revise el nombre, tipo y umbral (número entero mayor o igual a cero).', 400);
+    const clave = updating ? String('clave' in req.params ? req.params.clave : '') : undefined;
+    try { return sendSuccess(res, await configService.saveAlerta(parsed.data, clave), updating ? 200 : 201); }
+    catch (error) { return failure(res, error); }
+  };
+}
+
+export const createAlerta: RequestHandler = saveAlerta(false);
+export const updateAlerta: RequestHandler = saveAlerta(true);

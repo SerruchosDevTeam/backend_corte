@@ -1,0 +1,19 @@
+import { z } from 'zod';
+
+const name = z.string().trim().min(1, 'Ingrese un nombre.').max(100, 'El nombre admite hasta 100 caracteres.');
+const positiveInteger = z.number().int().min(1).max(2147483647);
+export const envaseSchema = z.object({ nombreEnvase: name, activo: z.boolean() }).strict();
+export const cervezaSchema = z.object({ nombreCerveza: name, vidaUtil: positiveInteger, horasMaxFueraACamara: positiveInteger, activo: z.boolean() }).strict();
+
+export const alertSchema = z.object({
+  nombre: name,
+  tipo: z.enum(['STOCK_MINIMO', 'STOCK_MAXIMO', 'VENCIMIENTO', 'ORDEN']),
+  valor: z.number().int().min(0).max(2147483647).nullable(),
+  orden: z.enum(['FEFO', 'FIFO']),
+  activo: z.boolean(),
+}).strict().refine(data => data.tipo === 'ORDEN' || data.valor !== null, { message: 'Ingrese el umbral de la alerta.' })
+  .refine(data => JSON.stringify(data).length <= 255, { message: 'El nombre de la alerta es demasiado largo para guardarlo.' });
+
+export type EnvaseInput = z.infer<typeof envaseSchema>;
+export type CervezaInput = z.infer<typeof cervezaSchema>;
+export type AlertaInput = z.infer<typeof alertSchema>;

@@ -69,12 +69,58 @@ app.use((_req, res) => {
 // ── Arrancar servidor ─────────────────────────────────────────────────────────
 app.listen(PORT, () => {
   console.log(`\n🍺  C.O.R.T.E. Backend corriendo en http://localhost:${PORT}`);
-  console.log(`📦  Endpoints disponibles:`);
+  console.log(`📦  Endpoints disponibles:
 
-  console.log(`    GET    /health`);
-  console.log(`    GET    /api/warehouses/:id/grid`);
-  console.log(`    GET    /api/pallets/lista\n`);
-  console.log(`    POST   /api/pallets (nuevo ingreso)\n`);
+  Estado del servicio
+    GET    /health                                        Estado del backend y la base de datos
+    GET    /api/health                                    Estado del backend y la base de datos
+
+  Autenticación
+    POST   /api/auth/login                                Iniciar sesión
+    GET    /api/auth/me                                   Consultar la sesión actual
+
+  Perfil
+    GET    /api/profile                                   Consultar el perfil
+    PUT    /api/profile                                   Actualizar el perfil y la contraseña
+
+  Usuarios
+    GET    /api/usuarios                                  Listar usuarios
+    POST   /api/usuarios                                  Crear un usuario
+    GET    /api/usuarios/:id                              Consultar un usuario
+    PUT    /api/usuarios/:id                              Actualizar un usuario
+    PATCH  /api/usuarios/:id/estado                       Cambiar el estado de un usuario
+
+  Configuración — Envases
+    GET    /api/config/envases                            Listar envases
+    POST   /api/config/envases                            Crear un envase
+    PUT    /api/config/envases/:id                        Actualizar un envase
+
+  Configuración — Cervezas
+    GET    /api/config/cervezas                           Listar cervezas
+    POST   /api/config/cervezas                           Crear una cerveza
+    PUT    /api/config/cervezas/:id                       Actualizar una cerveza
+
+  Configuración — Alertas
+    GET    /api/config/alertas                            Listar reglas de alerta
+    POST   /api/config/alertas                            Crear una regla de alerta
+    PUT    /api/config/alertas/:clave                     Actualizar una regla de alerta
+
+  Bodegas
+    GET    /api/warehouses/locations/:location/inventory  Consultar inventario por ubicación
+    GET    /api/warehouses/main/grid                      Consultar la grilla de la cámara principal
+    GET    /api/warehouses/:id/grid                       Consultar la grilla de una bodega
+
+  Pallets
+    GET    /api/pallets/lista                             Listar ingresos
+    POST   /api/pallets                                   Registrar un ingreso
+    POST   /api/pallets/reorganizar                       Reorganizar pallets
+    POST   /api/pallets/despachar-varios                  Despachar varios pallets
+    POST   /api/pallets/:id/despacho                      Despachar un pallet
+    PATCH  /api/pallets/:id                               Actualizar posición y nota de un pallet
+
+  Actividad
+    GET    /api/actividad                                 Consultar la actividad reciente
+`);
 });
 
 export default app;

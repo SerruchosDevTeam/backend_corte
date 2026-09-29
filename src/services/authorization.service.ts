@@ -1,0 +1,11 @@
+import { prisma } from '../lib/prisma';
+import { isPlantChief } from './user-state.service';
+
+export async function canAdminister(actorId: number, area: 'usuarios' | 'config') {
+  const actor = await prisma.usuario.findUnique({ where: { idUsuario: actorId }, include: { tipoUsuario: true } });
+  if (!actor?.estado) return false;
+  // Conserva la comparación usada por cada módulo antes de la separación de capas.
+  return area === 'usuarios'
+    ? actor.tipoUsuario.nombreTipo.toLowerCase() === 'jefe de planta'
+    : isPlantChief(actor.tipoUsuario.nombreTipo);
+}

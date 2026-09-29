@@ -5,6 +5,27 @@ BackEnd del Proyecto CORTE
 [NEXO-C.O.R.T.E/INSTALACION.md](https://github.com/SerruchosDevTeam/NEXO-C.O.R.T.E/blob/main/INSTALACION.md)
 
 
+### Organización del backend
+
+El flujo de los endpoints es `ruta y middlewares → controlador → servicio → Prisma`.
+
+- `src/routes/`: registra métodos, rutas, middlewares y controladores. No contiene consultas ni reglas de negocio.
+- `src/middlewares/`: autenticación, validación compartida y autorización. Los controles que necesitan datos delegan en un servicio.
+- `src/controllers/`: recibe `req`, valida la entrada con los esquemas y traduce resultados o errores a respuestas HTTP. Conserva los códigos y formatos que consume el frontend.
+- `src/schemas/`: esquemas Zod y tipos de entrada derivados. Las comprobaciones simples de parámetros permanecen en los controladores.
+- `src/services/`: reglas de negocio, consultas, transformaciones de datos y transacciones. Recibe valores concretos, devuelve datos o lanza errores; no depende de Express ni recibe `req`/`res`.
+- `src/lib/`: cliente Prisma compartido, mapeos y utilidades de respuestas y errores.
+- `scripts/`: utilidades que se ejecutan manualmente. `ejemplo-prisma.ts` crea datos de demostración; no forma parte del servidor.
+
+Ejemplo: `POST /api/usuarios` se registra en `routes/usuarios.ts`, pasa por autenticación y autorización, llama a `createUsuario` en `controllers/usuarios.controller.ts` y delega la creación en `services/usuarios.service.ts`. Las reglas del último jefe activo y los reintentos de transacciones están en `services/user-state.service.ts`; las operaciones de cámara están en `services/pallet-operations.service.ts`.
+
+Un endpoint que solo devuelve datos ya disponibles, como `/api/auth/me`, responde desde su controlador sin una consulta artificial a un servicio. Las transacciones que confirman varios cambios permanecen completas en los servicios.
+
+Para agregar un endpoint, registrar su controlador en la ruta correspondiente, definir su validación y colocar las reglas y consultas en el servicio del módulo. Actualizar también el listado de inicio de `src/index.ts` y el contrato de rutas de `tests/endpoints.test.ts`.
+
+Verificación local: `npm run build` y `npm test`. Las pruebas habituales sustituyen el acceso a la BD y no escriben datos reales. La prueba MySQL es optativa y se omite salvo que se indique `RUN_DB_TESTS=1`.
+
+
 ### Administración de usuarios
 
 La pantalla de usuarios consume el backend Express mediante

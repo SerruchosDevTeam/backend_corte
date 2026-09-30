@@ -2,7 +2,7 @@ import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { prisma } from '../src/lib/prisma';
-import { palletOperation } from '../src/lib/pallet-operations';
+import { palletOperation } from '../src/services/pallet-operations.service';
 
 // RUN_DB_TESTS=1 node --import tsx --test tests/pallet-operations-db.test.ts
 // Las escrituras temporales se revierten incluso si una comprobación falla.

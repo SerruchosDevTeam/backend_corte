@@ -96,6 +96,8 @@ app.listen(PORT, () => {
     PUT    /api/config/envases/:id                        Actualizar un envase
 
   Configuración — Cervezas
+    GET    /api/config/cervezas-activas                   Catálogo activo para ingresos
+    GET    /api/config/colores-cervezas                   Paleta de cervezas (usuarios autenticados)
     GET    /api/config/cervezas                           Listar cervezas
     POST   /api/config/cervezas                           Crear una cerveza
     PUT    /api/config/cervezas/:id                       Actualizar una cerveza
@@ -116,6 +118,7 @@ app.listen(PORT, () => {
     POST   /api/pallets/reorganizar                       Reorganizar pallets
     POST   /api/pallets/despachar-varios                  Despachar varios pallets
     POST   /api/pallets/:id/despacho                      Despachar un pallet
+    POST   /api/pallets/:id/notas                         Agregar nota de calidad
     PATCH  /api/pallets/:id                               Actualizar posición y nota de un pallet
 
   Actividad

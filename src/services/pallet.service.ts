@@ -58,6 +58,9 @@ export async function listIngresos() {
 }
 
 export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProducida, estilo, envase, posicion }: CreatePalletInput) {
+  const cantidad = Number(cantidadCajas);
+  const formatoNumerico = typeof cantidadCajas === 'number' || typeof cantidadCajas === 'string' && /^\d+$/.test(cantidadCajas);
+  if (!formatoNumerico || !Number.isInteger(cantidad) || cantidad < 1 || cantidad > 60) throw new ServiceError('La cantidad debe ser un entero entre 1 y 60.', 400);
   const normalizar = (valor: string) => valor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const nombreEstilo = normalizar(String(estilo));
   const nombreEnvase = normalizar(String(envase));

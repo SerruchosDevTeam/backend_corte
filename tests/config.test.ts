@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../src/lib/prisma';
 import router from '../src/routes/config';
+import { requireConfigAdmin } from '../src/middlewares/authorization.middleware';
 
 // Aísla las escrituras: verifica contratos de los controladores sin modificar datos reales.
 test('configuración: catálogos, validación, errores y acceso', async () => {
@@ -24,6 +25,12 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
     prisma.tipoEnvase.create = prisma.tipoEnvase.update = (async ({ data }: any) => { writes++; return { idEnvase: 8, ...data }; }) as any;
     prisma.tipoCerveza.findMany = (async () => []) as any;
     prisma.tipoCerveza.create = prisma.tipoCerveza.update = (async ({ data }: any) => { writes++; return { idCerveza: 9, ...data }; }) as any;
+    const colors = new Map<string, any>();
+    prisma.parametro.findMany = (async ({ where }: any) => Array.from(colors.values()).filter(row => where?.clave?.startsWith ? row.clave.startsWith(where.clave.startsWith) : row.clave === where?.clave)) as any;
+    prisma.$transaction = (async (callback: any) => callback({ tipoCerveza: prisma.tipoCerveza, parametro: {
+      findUnique: async ({ where }: any) => colors.get(where.clave) ?? null,
+      upsert: async ({ where, create, update }: any) => { const row = colors.has(where.clave) ? { ...colors.get(where.clave), ...update } : create; colors.set(where.clave, row); return row; },
+    } })) as any;
     assert.equal((await call('get', '/envases')).body.data[0].activo, false);
     let result = await call('post', '/envases', { nombreEnvase: ' Botella ', activo: true });
     assert.equal(result.code, 201); assert.equal(result.body.data.nombreEnvase, 'Botella');
@@ -33,11 +40,30 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
     assert.equal((await call('post', '/cervezas', cerveza)).code, 201);
     result = await call('put', '/cervezas/:id', { ...cerveza, vidaUtil: 90 }, { id: '9' });
     assert.equal(result.body.data.vidaUtil, 90);
-    const before = writes;
+    result = await call('post', '/cervezas', { ...cerveza, color: '#FB7185', activo: false });
+    assert.equal(result.body.data.color, '#fb7185'); assert.equal(result.body.data.activo, true);
+    result = await call('put', '/cervezas/:id', { ...cerveza, nombreCerveza: 'Porter renombrada', activo: false }, { id: '9' });
+    assert.equal(result.body.data.color, '#fb7185'); assert.equal(result.body.data.activo, false);
+    prisma.tipoCerveza.findMany = (async () => [{ idCerveza: 9, nombreCerveza: 'Porter renombrada' }, { idCerveza: 10, nombreCerveza: 'Ambar' }, { idCerveza: 11, nombreCerveza: 'Lager' }, { idCerveza: 12, nombreCerveza: 'IPA' }, { idCerveza: 13, nombreCerveza: 'Stout' }]) as any;
+    const palette = (await call('get', '/colores-cervezas')).body.data;
+    assert.deepEqual(palette.map((row: any) => row.color), ['#fb7185', '#fbbf24', '#60a5fa', '#4ade80', '#c084fc']);
+    assert.ok(palette.every((row: any) => Object.keys(row).length === 2));
+    let activeQuery: any;
+    prisma.tipoCerveza.findMany = (async (args: any) => {
+      activeQuery = args;
+      const rows = [{ idCerveza: 1, nombreCerveza: 'Porter', activo: true }, { idCerveza: 2, nombreCerveza: 'Lager', activo: false }];
+      return args.where?.activo ? rows.filter(row => row.activo) : rows;
+    }) as any;
+    const active = await call('get', '/cervezas-activas');
+    assert.deepEqual(activeQuery.where, { activo: true });
+    assert.equal(active.body.data.length, 1); assert.equal(active.body.data[0].nombreCerveza, 'Porter');
+    for (const color of ['red', '#fff', '#ffffff00', 'url(test)', null]) assert.equal((await call('post', '/cervezas', { ...cerveza, color })).code, 400);
+    assert.equal((await call('post', '/envases', { nombreEnvase: 'Nuevo', activo: false })).body.data.activo, true);
+    const beforeValidation = writes;
     for (const vidaUtil of [0, -1, 1.5, '180', 2147483648]) assert.equal((await call('post', '/cervezas', { ...cerveza, vidaUtil })).code, 400);
     assert.equal((await call('post', '/envases', { nombreEnvase: ' ', activo: true })).code, 400);
     assert.equal((await call('put', '/envases/:id', { nombreEnvase: 'Botella', activo: true }, { id: '-1' })).code, 400);
-    assert.equal(writes, before);
+    assert.equal(writes, beforeValidation);
     prisma.tipoEnvase.create = (async () => { throw new Prisma.PrismaClientKnownRequestError('duplicate', { code: 'P2002', clientVersion: '5.22.0' }); }) as any;
     assert.equal((await call('post', '/envases', { nombreEnvase: 'Botella', activo: true })).code, 409);
     prisma.tipoEnvase.update = (async () => { throw new Prisma.PrismaClientKnownRequestError('missing', { code: 'P2025', clientVersion: '5.22.0' }); }) as any;
@@ -56,10 +82,11 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
     assert.equal((await call('post', '/alertas', { ...alerta, valor: null })).code, 400);
     assert.equal((await call('put', '/alertas/:clave', alerta, { clave: 'ALERTA_CRITICA_HORAS' })).code, 400);
     assert.equal((await call('post', '/alertas', { ...alerta, tipo: 'ORDEN', valor: null, orden: 'FIFO' })).code, 201);
+    assert.equal((await call('post', '/alertas', { ...alerta, activo: false })).body.data.activo, true);
     // El cambio de estado conserva los demás datos persistidos.
     for (const [resource, model, idField] of [['envases', prisma.tipoEnvase, 'idEnvase'], ['cervezas', prisma.tipoCerveza, 'idCerveza']] as const) {
       let payload: any;
-      model.update = (async (args: any) => { payload = args; return { [idField]: 8, ...args.data }; }) as any;
+      model.update = (async (args: any) => { payload = args; return { [idField]: 8, nombreCerveza: 'Lager', ...args.data }; }) as any;
       for (const activo of [false, true]) {
         result = await call('patch', `/${resource}/:id/estado`, { activo }, { id: '8' });
         assert.equal(result.code, 200);
@@ -86,7 +113,8 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
     const auth = (router as any).stack[0].handle;
     const unauthorized = response(); auth({ headers: {} }, unauthorized, () => assert.fail('No debe continuar sin token'));
     assert.equal(unauthorized.code, 401);
-    const guard = (router as any).stack[1].handle;
+    const guard = (router as any).stack.find((layer: any) => layer.handle === requireConfigAdmin).handle;
+    assert.ok((router as any).stack.findIndex((layer: any) => layer.route?.path === '/colores-cervezas') < (router as any).stack.findIndex((layer: any) => layer.handle === requireConfigAdmin));
     for (const [estado, nombreTipo, allowed] of [[true, 'Jefe de planta', true], [false, 'Jefe de planta', false], [true, 'Ayudante', false]] as const) {
       prisma.usuario.findUnique = (async () => ({ estado, tipoUsuario: { nombreTipo } })) as any;
       const res = response(); let next = false;

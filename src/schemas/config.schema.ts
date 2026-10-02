@@ -3,7 +3,7 @@ import { z } from 'zod';
 const name = z.string().trim().min(1, 'Ingrese un nombre.').max(100, 'El nombre admite hasta 100 caracteres.');
 const positiveInteger = z.number().int().min(1).max(2147483647);
 export const envaseSchema = z.object({ nombreEnvase: name, activo: z.boolean() }).strict();
-export const cervezaSchema = z.object({ nombreCerveza: name, vidaUtil: positiveInteger, horasMaxFueraACamara: positiveInteger, activo: z.boolean() }).strict();
+export const cervezaSchema = z.object({ nombreCerveza: name, color: z.string().regex(/^#[0-9a-fA-F]{6}$/).transform(value => value.toLowerCase()).optional(), vidaUtil: positiveInteger, horasMaxFueraACamara: positiveInteger, activo: z.boolean() }).strict();
 
 export const alertSchema = z.object({
   nombre: name,

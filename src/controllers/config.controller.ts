@@ -27,11 +27,11 @@ function saveCatalog(resource: 'envases' | 'cervezas', updating: boolean): Reque
     if (updating && (!Number.isSafeInteger(id) || id < 1)) return sendError(res, 'Identificador inválido.', 400);
     try {
       if (resource === 'envases') {
-        const parsed = envaseSchema.safeParse(req.body);
+        const parsed = envaseSchema.safeParse(updating ? req.body : { ...req.body, activo: true });
         if (!parsed.success) return sendError(res, 'Ingrese un nombre de envase válido (hasta 100 caracteres) y su estado.', 400);
         return sendSuccess(res, await configService.saveEnvase(parsed.data, updating ? id : undefined), updating ? 200 : 201);
       }
-      const parsed = cervezaSchema.safeParse(req.body);
+      const parsed = cervezaSchema.safeParse(updating ? req.body : { ...req.body, activo: true });
       if (!parsed.success) return sendError(res, 'Ingrese un nombre válido, vida útil y horas fuera de cámara como enteros positivos.', 400);
       return sendSuccess(res, await configService.saveCerveza(parsed.data, updating ? id : undefined), updating ? 200 : 201);
     } catch (error) { return failure(res, error); }
@@ -50,7 +50,7 @@ export const listAlertas: RequestHandler = async (_req, res) => {
 
 function saveAlerta(updating: boolean): RequestHandler {
   return async (req, res) => {
-    const parsed = alertSchema.safeParse(req.body);
+    const parsed = alertSchema.safeParse(updating ? req.body : { ...req.body, activo: true });
     if (!parsed.success) return sendError(res, 'Revise el nombre, tipo y umbral (número entero mayor o igual a cero).', 400);
     const clave = updating ? String('clave' in req.params ? req.params.clave : '') : undefined;
     try { return sendSuccess(res, await configService.saveAlerta(parsed.data, clave), updating ? 200 : 201); }
@@ -74,3 +74,13 @@ export function changeEstado(resource: 'envases' | 'cervezas' | 'alertas'): Requ
     catch (error) { return failure(res, error); }
   };
 }
+
+export const listColoresCervezas: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await configService.listColoresCervezas()); }
+  catch { return sendError(res, 'No se pudieron cargar los colores de cerveza.', 500); }
+};
+
+export const listCervezasActivas: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await configService.listCervezas(true)); }
+  catch { return sendError(res, 'No se pudieron cargar las cervezas activas.', 500); }
+};

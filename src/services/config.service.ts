@@ -7,8 +7,22 @@ export function listEnvases() {
   return prisma.tipoEnvase.findMany({ orderBy: { nombreEnvase: 'asc' } });
 }
 
-export function listCervezas() {
-  return prisma.tipoCerveza.findMany({ orderBy: { nombreCerveza: 'asc' } });
+const colorPrefix = 'CONFIG_CERVEZA_COLOR_';
+const defaultColors: Record<string, string> = { lager: '#60a5fa', ipa: '#4ade80', ambar: '#fbbf24', stout: '#c084fc' };
+function defaultColor(name: string) {
+  const key = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const options = ['#22d3ee', '#fb7185', '#fb923c', '#a3e635', '#818cf8'];
+  return defaultColors[key] ?? options[Array.from(key).reduce((sum, c) => sum + c.charCodeAt(0), 0) % options.length];
+}
+export async function listCervezas(activeOnly = false) {
+  const [rows, colors] = await Promise.all([
+    prisma.tipoCerveza.findMany({ where: activeOnly ? { activo: true } : undefined, orderBy: { nombreCerveza: 'asc' } }),
+    prisma.parametro.findMany({ where: { clave: { startsWith: colorPrefix } } }),
+  ]);
+  return rows.map(row => ({ ...row, color: colors.find(c => c.clave === `${colorPrefix}${row.idCerveza}`)?.valor ?? defaultColor(row.nombreCerveza) }));
+}
+export async function listColoresCervezas() {
+  return (await listCervezas()).map(({ nombreCerveza, color }) => ({ nombreCerveza, color }));
 }
 
 export function saveEnvase(data: EnvaseInput, id?: number) {
@@ -17,10 +31,19 @@ export function saveEnvase(data: EnvaseInput, id?: number) {
     : prisma.tipoEnvase.update({ where: { idEnvase: id }, data });
 }
 
-export function saveCerveza(data: CervezaInput, id?: number) {
-  return id === undefined
-    ? prisma.tipoCerveza.create({ data })
-    : prisma.tipoCerveza.update({ where: { idCerveza: id }, data });
+export async function saveCerveza(input: CervezaInput, id?: number) {
+  const { color: selectedColor, ...data } = input;
+  return prisma.$transaction(async tx => {
+    const row = id === undefined
+      ? await tx.tipoCerveza.create({ data })
+      : await tx.tipoCerveza.update({ where: { idCerveza: id }, data });
+    const clave = `${colorPrefix}${row.idCerveza}`;
+    const previous = selectedColor === undefined ? await tx.parametro.findUnique({ where: { clave } }) : null;
+    const color = selectedColor ?? previous?.valor ?? defaultColor(row.nombreCerveza);
+    const parameter = { valor: color, tipoDato: 'color', fechaActualizacion: new Date() };
+    await tx.parametro.upsert({ where: { clave }, create: { clave, ...parameter }, update: parameter });
+    return { ...row, color };
+  });
 }
 
 // Catálogo de reglas; no evalúa alertas ni modifica otros parámetros operativos.
@@ -45,7 +68,11 @@ export async function saveAlerta(input: AlertaInput, existingKey?: string) {
 
 export async function setEstado(resource: 'envases' | 'cervezas' | 'alertas', id: string, activo: boolean) {
   if (resource === 'envases') return prisma.tipoEnvase.update({ where: { idEnvase: Number(id) }, data: { activo } });
-  if (resource === 'cervezas') return prisma.tipoCerveza.update({ where: { idCerveza: Number(id) }, data: { activo } });
+  if (resource === 'cervezas') {
+    const row = await prisma.tipoCerveza.update({ where: { idCerveza: Number(id) }, data: { activo } });
+    const colors = await prisma.parametro.findMany({ where: { clave: `${colorPrefix}${row.idCerveza}` } });
+    return { ...row, color: colors[0]?.valor ?? defaultColor(row.nombreCerveza) };
+  }
   return prisma.$transaction(async tx => {
     const row = await tx.parametro.findUnique({ where: { clave: id } });
     if (!row) throw new ServiceError('La alerta ya no existe. Actualice la página.', 404);

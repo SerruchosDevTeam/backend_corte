@@ -1,8 +1,8 @@
 import { RequestHandler, Response } from 'express';
 import { sendError, sendSuccess } from '../lib/apiResponse';
 import { prismaErrorCode } from '../lib/service-error';
-import { palletOperation, PalletOperationError } from '../services/pallet-operations.service';
-import { palletIdSchema, reorganizarSchema, updatePalletSchema, dispatchManySchema, dispatchSchema } from '../schemas/pallet-operations.schema';
+import { agregarNotaCalidad, palletOperation, PalletOperationError } from '../services/pallet-operations.service';
+import { notaCalidadSchema, palletIdSchema, reorganizarSchema, updatePalletSchema, dispatchManySchema, dispatchSchema } from '../schemas/pallet-operations.schema';
 function failure(res: Response, error: unknown) {
   if (error instanceof PalletOperationError) return sendError(res, error.message, error.status);
   if (['P2034', 'P2025'].includes(prismaErrorCode(error) ?? '')) return sendError(res, 'La cámara cambió durante la operación. Actualiza los datos y vuelve a intentarlo.', 409);
@@ -32,5 +32,13 @@ export const actualizarPallet: RequestHandler = async (req, res) => {
   const data = updatePalletSchema.safeParse(req.body);
   if (!parsedId.success || !data.success) return sendError(res, 'Posición o nota inválida.', 400);
   try { return sendSuccess(res, await palletOperation(req.user!.idUsuario, { kind: 'move', moves: [{ id: parsedId.data, posicion: data.data.posicion }], nota: data.data.nota })); }
+  catch (error) { return failure(res, error); }
+};
+
+export const guardarNotaCalidad: RequestHandler = async (req, res) => {
+  const id = palletIdSchema.safeParse(Number(req.params.id));
+  const data = notaCalidadSchema.safeParse(req.body);
+  if (!id.success || !data.success) return sendError(res, 'Indica un pallet válido y una nota de entre 1 y 2000 caracteres.', 400);
+  try { return sendSuccess(res, await agregarNotaCalidad(req.user!.idUsuario, id.data, data.data.nota), 201); }
   catch (error) { return failure(res, error); }
 };

@@ -93,3 +93,15 @@ export async function palletOperation(actorId: number, operation:
     return { guardado: true };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
 }
+
+// Las notas pertenecen al pallet, aunque haya salido de la cámara.
+export async function agregarNotaCalidad(actorId: number, idPallet: number, nota: string, client = prisma) {
+  return client.$transaction(async tx => {
+    const actor = await tx.usuario.findUnique({ where: { idUsuario: actorId } });
+    if (!actor?.estado) throw new PalletOperationError('La cuenta no está activa.', 403);
+    const pallet = await tx.pallet.findUnique({ where: { idPallet }, select: { idPallet: true } });
+    if (!pallet) throw new PalletOperationError('El pallet ya no existe.', 404);
+    await tx.notaCalidad.create({ data: { idPallet, idUsuario: actorId, fecha: new Date(), contenido: nota.trim() } });
+    return { guardado: true };
+  });
+}

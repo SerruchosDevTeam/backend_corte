@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createPallet } from '../src/services/pallet.service';
 import { ServiceError } from '../src/lib/service-error';
+import { crearPalletSchema, hoyEnChile, type CrearPalletInput } from '../src/schemas/pallet.schema';
 
-const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
-const base = { cantidadCajas: 10, codigoLoteNuevo: '26-001', fechaProducida: hoy, estilo: 'Lager', envase: 'Barril', posicion: { row: 0, col: 3 } };
+const hoy = hoyEnChile();
+const base: CrearPalletInput = { cantidadCajas: 10, codigoLoteNuevo: '26-001', fechaProducida: hoy, estilo: 'Lager', envase: 'Barril', posicion: { row: 0, col: 3 } };
 
 /** Cliente falso: torre B/A4 con `ocupados` pallets y un lote opcional ya existente. */
 function cliente({ ocupados = 0, loteExistente = null as any, envaseTorre = 'Barril Euro' } = {}) {
@@ -30,22 +31,31 @@ function cliente({ ocupados = 0, loteExistente = null as any, envaseTorre = 'Bar
 const rechaza = (promesa: Promise<unknown>, status: number, mensaje: RegExp) =>
   assert.rejects(promesa, (e: unknown) => e instanceof ServiceError && e.status === status && mensaje.test(e.message));
 
-test('ingreso: valida el formato del lote AA-NNN antes de escribir', async () => {
-  for (const codigoLoteNuevo of ['2026-1', 'hola', '26-01', '26-0011', ' ']) {
-    await rechaza(createPallet({ ...base, codigoLoteNuevo }, 1, cliente().client), 400, /AA-NNN/);
-  }
+const errores = (datos: object) => {
+  const result = crearPalletSchema.safeParse({ ...base, ...datos });
+  return result.success ? '' : result.error.issues.map(issue => issue.message).join(' ');
+};
+
+test('esquema de ingreso: exige el lote con formato AA-NNN', () => {
+  for (const codigoLoteNuevo of ['2026-1', 'hola', '26-01', '26-0011', ' ']) assert.match(errores({ codigoLoteNuevo }), /AA-NNN/);
+  assert.equal(errores({ codigoLoteNuevo: ' 26-001 ' }), '');
 });
 
-test('ingreso: rechaza fechas de envasado futuras o inválidas', async () => {
-  await rechaza(createPallet({ ...base, fechaProducida: '2999-01-01' }, 1, cliente().client), 400, /futura/);
-  for (const fechaProducida of ['ayer', '2026-02-30', '']) {
-    await rechaza(createPallet({ ...base, fechaProducida }, 1, cliente().client), 400, /fecha de envasado válida/);
-  }
+test('esquema de ingreso: rechaza fechas de envasado futuras o inválidas', () => {
+  assert.match(errores({ fechaProducida: '2999-01-01' }), /futura/);
+  for (const fechaProducida of ['ayer', '2026-02-30', '']) assert.match(errores({ fechaProducida }), /fecha de envasado válida/);
+  assert.equal(crearPalletSchema.parse({ ...base, fechaProducida: '2026-09-30T00:00:00.000Z' }).fechaProducida, '2026-09-30');
+});
+
+test('esquema de ingreso: rechaza posiciones fuera de la grilla y campos desconocidos', () => {
+  assert.match(errores({ posicion: { row: 4, col: 0 } }), /posición seleccionada no existe/);
+  assert.notEqual(errores({ extra: true }), '');
 });
 
 test('ingreso: crea el pallet en el primer nivel libre con movimiento y nota del autor', async () => {
   const { client, escrito } = cliente({ ocupados: 2 });
-  const pallet = await createPallet({ ...base, nota: '  Sin novedades  ' }, 3, client);
+  // El controlador entrega al servicio los datos ya normalizados por el esquema.
+  const pallet = await createPallet(crearPalletSchema.parse({ ...base, nota: '  Sin novedades  ' }), 3, client);
   assert.deepEqual(pallet.posicion, { row: 0, col: 3, nivel: 3 });
   assert.equal(escrito.palletPosicion[0].idPosicion, 103);
   assert.equal(escrito.movimiento[0].idUsuario, 3);

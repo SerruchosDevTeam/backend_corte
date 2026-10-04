@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { isPlantChief } from './user-state.service';
 import { mapEnvaseToFrontend } from '../lib/mappers';
-import { maxNivelesTorre, zonaValida } from '../lib/camara-reglas';
+import { maxNivelesTorre, zonaValida } from './camara-reglas.service';
 
 export class PalletOperationError extends Error {
   constructor(message: string, public status = 409) { super(message); }

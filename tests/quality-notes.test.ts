@@ -34,6 +34,6 @@ test('notas de calidad: no escribe para una cuenta inactiva o un pallet inexiste
 
 test('ingreso: rechaza cantidades inválidas antes de consultar o escribir en la base de datos', async () => {
   for (const cantidadCajas of [0, -1, 61, 1.5, 'abc', '', '1e999', '1e1', ' ']) {
-    await assert.rejects(createPallet({ cantidadCajas, codigoLoteNuevo: 'TEST', fechaProducida: new Date().toISOString(), estilo: 'Porter', envase: 'Barril', posicion: { row: 0, col: 3 } }), /entero entre 1 y 60/);
+    await assert.rejects(createPallet({ cantidadCajas, codigoLoteNuevo: 'TEST', fechaProducida: new Date().toISOString(), estilo: 'Porter', envase: 'Barril', posicion: { row: 0, col: 3 } }, 1), /entero entre 1 y 60/);
   }
 });

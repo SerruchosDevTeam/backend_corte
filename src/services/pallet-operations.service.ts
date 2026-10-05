@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import { isPlantChief } from './user-state.service';
 import { mapEnvaseToFrontend } from '../lib/mappers';
 import { maxNivelesTorre, zonaValida } from './camara-reglas.service';
+import { getParametros } from './config.service';
 
 export class PalletOperationError extends Error {
   constructor(message: string, public status = 409) { super(message); }
@@ -41,6 +42,7 @@ export async function palletOperation(actorId: number, operation:
         .forEach((p, i) => { p.posicion = { ...p.posicion, nivel: i + 1 }; });
     };
     const now = new Date();
+    const { maxNivelesTorre: maxConfigurado } = await getParametros(tx);
     if (operation.kind === 'dispatch' || operation.kind === 'dispatch-many') {
       const ids = operation.kind === 'dispatch' ? [operation.id] : operation.ids;
       if (!ids.length || new Set(ids).size !== ids.length || ids.some(id => !items.some(p => p.id === id && p.entry.pallet.estado === 'EN_CAMARA'))) {
@@ -70,7 +72,7 @@ export async function palletOperation(actorId: number, operation:
         compact(source);
         const stack = items.filter(p => cell(p.posicion, move.posicion));
         const configuredLevels = positions.filter(p => p.fila === 'ABCD'[row] && p.columna === String(col + 1)).length;
-        const maxLevels = maxNivelesTorre(row, col);
+        const maxLevels = maxNivelesTorre(row, col, maxConfigurado);
         if (stack.length >= Math.min(configuredLevels, maxLevels) || (lata && stack.length > 0) || stack.some(p => mapEnvaseToFrontend(p.entry.pallet.tipoEnvase.nombreEnvase) === 'Lata') || nivel > stack.length + 1) {
           throw new PalletOperationError('La posición está llena o no permite ese apilado.', 400);
         }

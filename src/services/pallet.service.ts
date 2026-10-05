@@ -3,18 +3,24 @@ import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 import { mapEnvaseToFrontend } from '../lib/mappers';
 import { maxNivelesTorre, zonaValida } from './camara-reglas.service';
-import type { CrearPalletInput } from '../schemas/pallet.schema';
+import { envasesActivos, getParametros, resolverEnvase } from './config.service';
+import { hoyEnChile, type CrearPalletInput } from '../schemas/pallet.schema';
 
-function calcularEstadoFifo(fechaVencimiento: Date): 'Crítico' | 'Preventivo' | 'Óptimo' {
-  const hoy = new Date();
-  const diasParaVencer = Math.ceil((fechaVencimiento.getTime() - hoy.getTime()) / (1000 * 3600 * 24));
+/** Días de calendario que faltan para vencer, contando desde hoy en Chile. */
+export function diasParaVencer(fechaVencimiento: Date, hoy = hoyEnChile()) {
+  const [y, m, d] = hoy.split('-').map(Number);
+  return Math.round((fechaVencimiento.getTime() - Date.UTC(y, m - 1, d)) / 86400000);
+}
 
-  if (diasParaVencer <= 7) return 'Crítico'; // Menos de una semana
-  if (diasParaVencer <= 14) return 'Preventivo'; // Menos de dos semanas
+/** Alerta Vencimiento (RN-008) con los umbrales de Configuración. */
+export function calcularEstadoVencimiento(dias: number, umbrales: { vencimientoCriticoDias: number; vencimientoPreventivoDias: number }): 'Crítico' | 'Preventivo' | 'Óptimo' {
+  if (dias <= umbrales.vencimientoCriticoDias) return 'Crítico';
+  if (dias <= umbrales.vencimientoPreventivoDias) return 'Preventivo';
   return 'Óptimo';
 }
 
 export async function listIngresos() {
+  const umbrales = await getParametros();
   // Consultamos pallets activos, incluyendo datos de lote, cerveza y posición
   const palletsBd = await prisma.pallet.findMany({
     where: { estado: 'EN_CAMARA' }, // Solo los que están stock
@@ -43,8 +49,8 @@ export async function listIngresos() {
       estilo: p.lote?.tipoCerveza?.nombreCerveza ?? 'Desconocido',
       fechaIngreso: p.fechaIngreso.toISOString().split('T')[0], // Solo YYYY-MM-DD
       cajas: p.cantidadProductos,
-      // Calculamos FIFO dinámicamente basado en la fecha de vencimiento de la BD
-      fifo: calcularEstadoFifo(p.fechaVencimiento),
+      // Alerta Vencimiento con la fecha guardada y los umbrales vigentes
+      fifo: calcularEstadoVencimiento(diasParaVencer(p.fechaVencimiento), umbrales),
       posicion: posicionData ? `${posicionData.fila}${posicionData.columna}` : 'P-END'
     };
   });
@@ -68,18 +74,19 @@ export async function createPallet(
   const notaTexto = nota ?? '';
   const normalizar = (valor: string) => valor.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const nombreEstilo = normalizar(estilo);
-  const nombreEnvase = normalizar(envase);
 
   return client.$transaction(async (tx) => {
     const actor = await tx.usuario.findUnique({ where: { idUsuario: actorId }, select: { estado: true } });
     if (!actor?.estado) throw new ServiceError('La cuenta no está activa.', 403);
 
     const cervezaEncontrada = (await tx.tipoCerveza.findMany({ where: { activo: true } })).find(c => normalizar(c.nombreCerveza) === nombreEstilo);
-    const envaseEncontrado = (await tx.tipoEnvase.findMany({ where: { activo: true } })).find(e => {
-      const nombre = normalizar(e.nombreEnvase);
-      return nombreEnvase === 'lata' ? nombre.includes('lata') : nombre.includes('barril');
-    });
+    const envaseEncontrado = resolverEnvase(await envasesActivos(tx), envase);
     if (!cervezaEncontrada || !envaseEncontrado) throw new ServiceError('Estilo o tipo de envase no encontrado', 400);
+    // La cantidad máxima depende del envase y se configura (DPO-009).
+    if (cantidad > envaseEncontrado.cantidadMaxima) {
+      throw new ServiceError(`La cantidad máxima por pallet de ${envaseEncontrado.nombreEnvase} es ${envaseEncontrado.cantidadMaxima}.`, 400);
+    }
+    const { maxNivelesTorre: maxConfigurado } = await getParametros(tx);
     const lata = mapEnvaseToFrontend(envaseEncontrado.nombreEnvase) === 'Lata';
 
     // Un lote puede tener varios pallets (DPO-006): si existe se reutiliza, con su fecha de envasado.
@@ -103,7 +110,7 @@ export async function createPallet(
     });
     const hayLata = torre.some(t => mapEnvaseToFrontend(t.pallet.tipoEnvase.nombreEnvase) === 'Lata');
     const nivel = torre.length + 1;
-    if (nivel > Math.min(posiciones.length, maxNivelesTorre(row, col)) || ((lata || hayLata) && torre.length > 0)) {
+    if (nivel > Math.min(posiciones.length, maxNivelesTorre(row, col, maxConfigurado)) || ((lata || hayLata) && torre.length > 0)) {
       throw new ServiceError('La posición está llena o no permite ese apilado. Elija otra ubicación.', 409);
     }
     if (nivelSolicitado !== undefined && nivelSolicitado !== nivel) {

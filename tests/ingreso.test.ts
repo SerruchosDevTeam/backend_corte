@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPallet } from '../src/services/pallet.service';
+import { calcularEstadoVencimiento, createPallet, diasParaVencer } from '../src/services/pallet.service';
+import { parametrosSchema } from '../src/schemas/config.schema';
 import { ServiceError } from '../src/lib/service-error';
 import { crearPalletSchema, hoyEnChile, type CrearPalletInput } from '../src/schemas/pallet.schema';
 
@@ -8,14 +9,15 @@ const hoy = hoyEnChile();
 const base: CrearPalletInput = { cantidadCajas: 10, codigoLoteNuevo: '26-001', fechaProducida: hoy, estilo: 'Lager', envase: 'Barril', posicion: { row: 0, col: 3 } };
 
 /** Cliente falso: torre B/A4 con `ocupados` pallets y un lote opcional ya existente. */
-function cliente({ ocupados = 0, loteExistente = null as any, envaseTorre = 'Barril Euro' } = {}) {
+function cliente({ ocupados = 0, loteExistente = null as any, envaseTorre = 'Barril Euro', parametros = [] as { clave: string; valor: string }[] } = {}) {
   const escrito: Record<string, any[]> = { pallet: [], palletPosicion: [], movimiento: [], notaCalidad: [] };
   const tx = {
     usuario: { findUnique: async () => ({ estado: true }) },
     tipoCerveza: { findMany: async () => [{ idCerveza: 1, nombreCerveza: 'Lager', vidaUtil: 90 }, { idCerveza: 2, nombreCerveza: 'IPA', vidaUtil: 60 }] },
     tipoEnvase: { findMany: async () => [{ idEnvase: 7, nombreEnvase: 'Barril Euro' }, { idEnvase: 8, nombreEnvase: 'Caja Latas' }] },
     lote: { findUnique: async () => loteExistente },
-    bodega: { findFirst: async () => ({ idBodega: 1 }) },
+    bodega: { findFirst: async () => ({ idBodega: 1, capacidad: 45 }) },
+    parametro: { findMany: async ({ where }: any) => parametros.filter(p => where.clave.in ? where.clave.in.includes(p.clave) : p.clave.startsWith(where.clave.startsWith)) },
     posicion: { findMany: async () => [1, 2, 3, 4].map(nivel => ({ idPosicion: 100 + nivel, nivel })) },
     palletPosicion: {
       findMany: async () => Array.from({ length: ocupados }, () => ({ pallet: { tipoEnvase: { nombreEnvase: envaseTorre } } })),
@@ -80,4 +82,29 @@ test('ingreso: no permite niveles ocupados, torres llenas, latas apiladas ni zon
   await rechaza(createPallet(base, 1, cliente({ ocupados: 4 }).client), 409, /llena/);
   await rechaza(createPallet({ ...base, envase: 'Lata', posicion: { row: 0, col: 0 } }, 1, cliente({ ocupados: 1, envaseTorre: 'Caja Latas' }).client), 409, /llena/);
   await rechaza(createPallet({ ...base, envase: 'Lata', posicion: { row: 0, col: 3 } }, 1, cliente().client), 400, /zona/);
+});
+
+test('ingreso: aplica la cantidad máxima del envase y los niveles configurados (US-15)', async () => {
+  // Barril Euro admite 16 por defecto (DPO-009) y se puede cambiar en Configuración.
+  await rechaza(createPallet({ ...base, cantidadCajas: 17 }, 1, cliente().client), 400, /máxima por pallet de Barril Euro es 16/);
+  await createPallet({ ...base, cantidadCajas: 16 }, 1, cliente().client);
+  const ampliado = cliente({ parametros: [{ clave: 'CONFIG_ENVASE_MAX_7', valor: '20' }] });
+  await createPallet({ ...base, cantidadCajas: 20 }, 1, ampliado.client);
+  // Con 2 niveles por torre, el tercero ya no se acepta.
+  const dosNiveles = [{ clave: 'MAX_NIVELES_BARRIL', valor: '2' }];
+  await rechaza(createPallet(base, 1, cliente({ ocupados: 2, parametros: dosNiveles }).client), 409, /llena/);
+  await createPallet(base, 1, cliente({ ocupados: 1, parametros: dosNiveles }).client);
+});
+
+test('alerta Vencimiento: días al vencimiento y umbrales configurables (US-21)', () => {
+  const vence = new Date('2026-10-12T00:00:00.000Z');
+  assert.equal(diasParaVencer(vence, '2026-10-05'), 7);
+  assert.equal(diasParaVencer(vence, '2026-10-13'), -1);
+  const umbrales = { vencimientoCriticoDias: 7, vencimientoPreventivoDias: 14 };
+  assert.equal(calcularEstadoVencimiento(7, umbrales), 'Crítico');
+  assert.equal(calcularEstadoVencimiento(8, umbrales), 'Preventivo');
+  assert.equal(calcularEstadoVencimiento(15, umbrales), 'Óptimo');
+  assert.equal(calcularEstadoVencimiento(8, { vencimientoCriticoDias: 10, vencimientoPreventivoDias: 20 }), 'Crítico');
+  assert.equal(parametrosSchema.safeParse({ vencimientoCriticoDias: 14, vencimientoPreventivoDias: 7, maxNivelesTorre: 4, capacidadCamara: 45 }).success, false);
+  assert.equal(parametrosSchema.safeParse({ vencimientoCriticoDias: 7, vencimientoPreventivoDias: 14, maxNivelesTorre: 5, capacidadCamara: 45 }).success, false);
 });

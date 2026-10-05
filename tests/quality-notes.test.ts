@@ -33,9 +33,9 @@ test('notas de calidad: no escribe para una cuenta inactiva o un pallet inexiste
 });
 
 test('ingreso: rechaza cantidades inválidas antes de consultar o escribir en la base de datos', () => {
-  for (const cantidadCajas of [0, -1, 61, 1.5, 'abc', '', '1e999', '1e1', ' ']) {
+  for (const cantidadCajas of [0, -1, 1001, 1.5, 'abc', '', '1e999', '1e1', ' ']) {
     const result = crearPalletSchema.safeParse({ cantidadCajas, codigoLoteNuevo: '26-001', fechaProducida: '2026-01-01', estilo: 'Porter', envase: 'Barril', posicion: { row: 0, col: 3 } });
     assert.equal(result.success, false);
-    assert.match(result.error!.issues.map(issue => issue.message).join(' '), /entero entre 1 y 60/);
+    assert.match(result.error!.issues.map(issue => issue.message).join(' '), /entero mayor que 0|superar 1000/);
   }
 });

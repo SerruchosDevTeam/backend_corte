@@ -1,7 +1,7 @@
 import { RequestHandler, Response } from 'express';
 import { sendError, sendSuccess } from '../lib/apiResponse';
 import { ServiceError, prismaErrorCode } from '../lib/service-error';
-import { envaseSchema, cervezaSchema, alertSchema } from '../schemas/config.schema';
+import { envaseSchema, cervezaSchema, alertSchema, parametrosSchema } from '../schemas/config.schema';
 import * as configService from '../services/config.service';
 
 function failure(res: Response, error: unknown) {
@@ -28,7 +28,7 @@ function saveCatalog(resource: 'envases' | 'cervezas', updating: boolean): Reque
     try {
       if (resource === 'envases') {
         const parsed = envaseSchema.safeParse(updating ? req.body : { ...req.body, activo: true });
-        if (!parsed.success) return sendError(res, 'Ingrese un nombre de envase válido (hasta 100 caracteres) y su estado.', 400);
+        if (!parsed.success) return sendError(res, 'Ingrese un nombre de envase válido (hasta 100 caracteres), su cantidad máxima por pallet (1 a 1000) y su estado.', 400);
         return sendSuccess(res, await configService.saveEnvase(parsed.data, updating ? id : undefined), updating ? 200 : 201);
       }
       const parsed = cervezaSchema.safeParse(updating ? req.body : { ...req.body, activo: true });
@@ -83,4 +83,16 @@ export const listColoresCervezas: RequestHandler = async (_req, res) => {
 export const listCervezasActivas: RequestHandler = async (_req, res) => {
   try { return sendSuccess(res, await configService.listCervezas(true)); }
   catch { return sendError(res, 'No se pudieron cargar las cervezas activas.', 500); }
+};
+
+export const getParametros: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await configService.getParametrosOperacion()); }
+  catch { return sendError(res, 'No se pudieron cargar los parámetros de operación.', 500); }
+};
+
+export const updateParametros: RequestHandler = async (req, res) => {
+  const parsed = parametrosSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return sendError(res, parsed.error.issues.map(issue => issue.message).join(' '), 400);
+  try { return sendSuccess(res, await configService.saveParametros(parsed.data)); }
+  catch (error) { return failure(res, error); }
 };

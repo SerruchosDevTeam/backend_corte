@@ -15,9 +15,10 @@ const POSICION_INVALIDA = 'La posición seleccionada no existe';
 const coordenada = (min: number, max: number) =>
   z.number({ message: POSICION_INVALIDA }).int({ message: POSICION_INVALIDA }).min(min, { message: POSICION_INVALIDA }).max(max, { message: POSICION_INVALIDA });
 
-const CANTIDAD_INVALIDA = 'La cantidad debe ser un entero entre 1 y 60.';
+// El tope real depende del envase y se valida en el servicio (DPO-009).
+const CANTIDAD_INVALIDA = 'La cantidad debe ser un número entero mayor que 0.';
 const cantidad = z.union([z.number(), z.string().regex(/^\d+$/).transform(Number)], { message: CANTIDAD_INVALIDA })
-  .pipe(z.number().int({ message: CANTIDAD_INVALIDA }).min(1, { message: CANTIDAD_INVALIDA }).max(60, { message: CANTIDAD_INVALIDA }));
+  .pipe(z.number().int({ message: CANTIDAD_INVALIDA }).min(1, { message: CANTIDAD_INVALIDA }).max(1000, { message: 'La cantidad no puede superar 1000 unidades.' }));
 
 export const crearPalletSchema = z.object({
   cantidadCajas: cantidad,

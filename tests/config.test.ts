@@ -27,7 +27,8 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
     prisma.tipoCerveza.create = prisma.tipoCerveza.update = (async ({ data }: any) => { writes++; return { idCerveza: 9, ...data }; }) as any;
     const colors = new Map<string, any>();
     prisma.parametro.findMany = (async ({ where }: any) => Array.from(colors.values()).filter(row => where?.clave?.startsWith ? row.clave.startsWith(where.clave.startsWith) : row.clave === where?.clave)) as any;
-    prisma.$transaction = (async (callback: any) => callback({ tipoCerveza: prisma.tipoCerveza, parametro: {
+    prisma.$transaction = (async (callback: any) => callback({ tipoCerveza: prisma.tipoCerveza, tipoEnvase: prisma.tipoEnvase, parametro: {
+      findMany: (args: any) => prisma.parametro.findMany(args),
       findUnique: async ({ where }: any) => colors.get(where.clave) ?? null,
       upsert: async ({ where, create, update }: any) => { const row = colors.has(where.clave) ? { ...colors.get(where.clave), ...update } : create; colors.set(where.clave, row); return row; },
     } })) as any;
@@ -86,7 +87,7 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
     // El cambio de estado conserva los demás datos persistidos.
     for (const [resource, model, idField] of [['envases', prisma.tipoEnvase, 'idEnvase'], ['cervezas', prisma.tipoCerveza, 'idCerveza']] as const) {
       let payload: any;
-      model.update = (async (args: any) => { payload = args; return { [idField]: 8, nombreCerveza: 'Lager', ...args.data }; }) as any;
+      model.update = (async (args: any) => { payload = args; return { [idField]: 8, nombreCerveza: 'Lager', nombreEnvase: 'Botella', ...args.data }; }) as any;
       for (const activo of [false, true]) {
         result = await call('patch', `/${resource}/:id/estado`, { activo }, { id: '8' });
         assert.equal(result.code, 200);
@@ -126,5 +127,56 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
     prisma.$transaction = transaction;
     prisma.usuario.findUnique = findUser;
     await prisma.$disconnect();
+  }
+});
+
+test('configuración: parámetros de operación con valores por defecto, validación y guardado (US-15)', async () => {
+  const original = { findMany: prisma.parametro.findMany, bodega: prisma.bodega.findFirst, envases: prisma.tipoEnvase.findMany, transaction: prisma.$transaction };
+  const response = () => ({ code: 200, body: null as any, status(code: number) { this.code = code; return this; }, json(body: unknown) { this.body = body; return this; } });
+  const call = async (method: string, path: string, body?: unknown) => {
+    const route = (router as any).stack.find((layer: any) => layer.route?.path === path && layer.route.methods[method]);
+    const res = response();
+    await route.route.stack[0].handle({ body, params: {} }, res);
+    return res;
+  };
+  const guardados = new Map<string, any>();
+  let capacidad = 45;
+  try {
+    prisma.parametro.findMany = (async ({ where }: any) => Array.from(guardados.values()).filter(row =>
+      where.clave.in ? where.clave.in.includes(row.clave) : row.clave.startsWith(where.clave.startsWith))) as any;
+    prisma.bodega.findFirst = (async () => ({ idBodega: 1, capacidad })) as any;
+    prisma.tipoEnvase.findMany = (async () => [{ idEnvase: 1, nombreEnvase: 'Barril Euro' }, { idEnvase: 2, nombreEnvase: 'Caja Latas' }]) as any;
+    prisma.$transaction = (async (callback: any) => callback({
+      bodega: { findFirst: prisma.bodega.findFirst, update: async ({ data }: any) => { capacidad = data.capacidad; } },
+      parametro: { findMany: prisma.parametro.findMany, upsert: async ({ create, update, where }: any) => guardados.set(where.clave, { ...(guardados.get(where.clave) ?? create), ...update }) },
+    })) as any;
+    // Sin filas en la BD se usan los valores del cliente (RN-008, DPO-009).
+    let result = await call('get', '/parametros');
+    assert.deepEqual(result.body.data, { vencimientoCriticoDias: 7, vencimientoPreventivoDias: 14, maxNivelesTorre: 4, capacidadCamara: 45, cantidadMaximaPorEnvase: { Lata: 72, Barril: 16 }, reglas: [] });
+    const nuevos = { vencimientoCriticoDias: 10, vencimientoPreventivoDias: 20, maxNivelesTorre: 3, capacidadCamara: 40 };
+    for (const invalido of [{ ...nuevos, vencimientoCriticoDias: 20 }, { ...nuevos, maxNivelesTorre: 0 }, { ...nuevos, capacidadCamara: '40' }, { ...nuevos, extra: 1 }]) {
+      assert.equal((await call('put', '/parametros', invalido)).code, 400);
+    }
+    assert.equal(guardados.size, 0);
+    result = await call('put', '/parametros', nuevos);
+    assert.equal(result.code, 200);
+    assert.deepEqual(result.body.data, nuevos);
+    assert.equal(guardados.get('MAX_NIVELES_BARRIL').valor, '3');
+    assert.equal(capacidad, 40);
+    // Las reglas activas viajan con los parámetros; las inactivas no.
+    const regla = (nombre: string, activo: boolean) => ({ clave: `CONFIG_ALERTA_${nombre}`, valor: JSON.stringify({ nombre, tipo: 'STOCK_MINIMO', valor: 5, orden: 'FEFO', activo }) });
+    guardados.set('CONFIG_ALERTA_A', regla('A', true)); guardados.set('CONFIG_ALERTA_B', regla('B', false));
+    guardados.set('CONFIG_ENVASE_MAX_2', { clave: 'CONFIG_ENVASE_MAX_2', valor: '60' });
+    result = await call('get', '/parametros');
+    assert.deepEqual(result.body.data.reglas.map((r: any) => r.nombre), ['A']);
+    assert.deepEqual(result.body.data.cantidadMaximaPorEnvase, { Lata: 60, Barril: 16 });
+    // Cualquier usuario autenticado los lee; solo el administrador los cambia.
+    const stack = (router as any).stack;
+    const guardIndex = stack.findIndex((layer: any) => layer.handle === requireConfigAdmin);
+    assert.ok(stack.findIndex((layer: any) => layer.route?.path === '/parametros' && layer.route.methods.get) < guardIndex);
+    assert.ok(stack.findIndex((layer: any) => layer.route?.path === '/parametros' && layer.route.methods.put) > guardIndex);
+  } finally {
+    prisma.parametro.findMany = original.findMany; prisma.bodega.findFirst = original.bodega;
+    prisma.tipoEnvase.findMany = original.envases; prisma.$transaction = original.transaction;
   }
 });

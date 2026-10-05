@@ -6,7 +6,7 @@ function database() {
   const positions = [3, 4, 5].flatMap(col => [1, 2, 3, 4].map(nivel => ({ idPosicion: col * 10 + nivel, fila: 'A', columna: String(col + 1), nivel, idBodega: 1 })));
   const make = (id: number, pos: number) => ({ idPallet: id, idPosicion: pos, cantidad: 12, pallet: { estado: 'EN_CAMARA', tipoEnvase: { nombreEnvase: 'Barril Euro' } }, posicion: positions.find(p => p.idPosicion === pos)! });
   let state = { entries: [make(1, 31), make(2, 32), make(3, 41)], movements: [] as any[], status: 'EN_CAMARA' };
-  let active = true; let role = 'Jefe de planta';
+  let active = true; let role = 'Jefe de planta'; let parametros: { clave: string; valor: string }[] = [];
   const db = { $transaction: async (callback: any, options: any) => {
     assert.equal(options.isolationLevel, 'Serializable');
     const draft = structuredClone(state);
@@ -14,6 +14,7 @@ function database() {
       usuario: { findUnique: async () => ({ estado: active, tipoUsuario: { nombreTipo: role } }) },
       bodega: { findFirst: async () => ({ idBodega: 1 }) },
       posicion: { findMany: async () => positions },
+      parametro: { findMany: async ({ where }: any) => parametros.filter(p => where.clave.in.includes(p.clave)) },
       palletPosicion: {
         findMany: async () => structuredClone(draft.entries),
         delete: async ({ where }: any) => { draft.entries = draft.entries.filter(e => e.idPallet !== where.idPallet); },
@@ -25,7 +26,7 @@ function database() {
     });
     state = draft; return result;
   } } as any;
-  return { db, state: () => state, actor: (a: boolean, r: string) => { active = a; role = r; } };
+  return { db, state: () => state, actor: (a: boolean, r: string) => { active = a; role = r; }, parametros: (rows: typeof parametros) => { parametros = rows; } };
 }
 const loc = (col: number, nivel = 1) => ({ row: 0, col, nivel });
 
@@ -76,4 +77,14 @@ test('despacho múltiple inválido no guarda salidas parciales', async () => {
     await assert.rejects(palletOperation(5, { kind: 'dispatch-many', ids, destino: 'Cliente' }, mock.db), /No se despachó/);
     assert.deepEqual(mock.state(), before);
   }
+});
+
+test('reorganización respeta los niveles por torre configurados (US-15)', async () => {
+  const mock = database();
+  mock.parametros([{ clave: 'MAX_NIVELES_BARRIL', valor: '1' }]);
+  // A5 ya tiene un pallet: con 1 nivel por torre no se puede apilar otro encima.
+  await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4, 2) }] }, mock.db), /llena/);
+  mock.parametros([]);
+  await palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4, 2) }] }, mock.db);
+  assert.equal(mock.state().entries.find(p => p.idPallet === 1)!.idPosicion, 42);
 });

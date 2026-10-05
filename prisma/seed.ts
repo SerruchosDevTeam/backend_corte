@@ -6,11 +6,11 @@ const prisma = new PrismaClient();
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-/** Genera una fecha ISO hace N horas desde ahora. */
-const horasAtras = (hours: number) => new Date(Date.now() - hours * 3600_000);
-
-/** Genera una fecha ISO en N días en el futuro. */
-const diasFuturo = (days: number) => new Date(Date.now() + days * 86_400_000);
+/** Fecha de calendario (medianoche UTC) de hace N días, como la guarda el ingreso. */
+const diasAtras = (days: number) => {
+  const hoy = new Date();
+  return new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUTCDate() - days));
+};
 
 async function main() {
   console.log('🗑️  Limpiando base de datos...');
@@ -205,35 +205,36 @@ async function main() {
 
   console.log('📦 Creando lotes...');
 
-  const crearLote = async (cerveza: typeof lager, codigo: string, horasDesde: number) => {
+  // Edades en días para que la alerta Vencimiento muestre lotes críticos, preventivos y óptimos.
+  const crearLote = async (cerveza: typeof lager, codigo: string, diasDesde: number) => {
     return prisma.lote.create({
       data: {
         idCerveza: cerveza.idCerveza,
         codigoLote: codigo,
-        fechaProducida: horasAtras(horasDesde),
+        fechaProducida: diasAtras(diasDesde),
       },
     });
   };
 
   // Lotes para barriles
-  const lote001 = await crearLote(lager, '26-001', 22);
-  const lote002 = await crearLote(lager, '26-002', 19.5);
-  const lote003 = await crearLote(ipa, '26-003', 18.5);
-  const lote004 = await crearLote(ambar, '26-004', 17.5);
-  const lote005 = await crearLote(lager, '26-005', 14);
-  const lote006 = await crearLote(ambar, '26-006', 13);
-  const lote007 = await crearLote(stout, '26-007', 12);
-  const lote008 = await crearLote(lager, '26-008', 11);
-  const lote009 = await crearLote(ambar, '26-009', 67);
+  const lote001 = await crearLote(lager, '26-001', 85);
+  const lote002 = await crearLote(lager, '26-002', 80);
+  const lote003 = await crearLote(ipa, '26-003', 56);
+  const lote004 = await crearLote(ambar, '26-004', 30);
+  const lote005 = await crearLote(lager, '26-005', 40);
+  const lote006 = await crearLote(ambar, '26-006', 110);
+  const lote007 = await crearLote(stout, '26-007', 20);
+  const lote008 = await crearLote(lager, '26-008', 15);
+  const lote009 = await crearLote(ambar, '26-009', 60);
   const lote010 = await crearLote(lager, '26-010', 4);
-  const lote011 = await crearLote(stout, '26-011', 62);
+  const lote011 = await crearLote(stout, '26-011', 116);
   const lote012 = await crearLote(ambar, '26-012', 15);
   const lote013 = await crearLote(stout, '26-013', 28);
   const lote014 = await crearLote(lager, '26-014', 2);
   const lote015 = await crearLote(ipa, '26-015', 5);
 
   // Lotes para latas
-  const lote016 = await crearLote(ipa, '26-016', 13);
+  const lote016 = await crearLote(ipa, '26-016', 48);
   const lote017 = await crearLote(stout, '26-017', 48);
   const lote018 = await crearLote(ambar, '26-018', 63);
   const lote019 = await crearLote(ipa, '26-019', 6);
@@ -295,8 +296,11 @@ async function main() {
       continue;
     }
 
-    const loteData = await prisma.lote.findUnique({ where: { idLote: ps.loteId } });
+    const loteData = await prisma.lote.findUnique({ where: { idLote: ps.loteId }, include: { tipoCerveza: true } });
     const fechaProduccion = loteData?.fechaProducida ?? new Date();
+    // Vencimiento = envasado + vida útil del estilo (RN-010).
+    const fechaVencimiento = new Date(fechaProduccion);
+    fechaVencimiento.setUTCDate(fechaVencimiento.getUTCDate() + (loteData?.tipoCerveza.vidaUtil ?? Math.floor(ps.horasVencimiento / 24)));
 
     const pallet = await prisma.pallet.create({
       data: {
@@ -305,7 +309,7 @@ async function main() {
         cantidadProductos: ps.cantidad,
         fechaCreacion: fechaProduccion,
         fechaIngreso: new Date(),
-        fechaVencimiento: diasFuturo(Math.floor(ps.horasVencimiento / 24)),
+        fechaVencimiento,
         estado: ps.estado,
       },
     });
@@ -356,6 +360,14 @@ async function main() {
     { clave: 'UMBRAL_DERRAME_BODEGA_2', tipoDato: 'decimal', valor: '0.33', descripcion: 'Fracción de capacidad de latas que dispara alerta de derrame (1/3)' },
     { clave: 'ALERTA_CRITICA_HORAS', tipoDato: 'integer', valor: '6', descripcion: 'Horas restantes para alerta crítica FEFO' },
     { clave: 'ALERTA_PREVENTIVA_HORAS', tipoDato: 'integer', valor: '12', descripcion: 'Horas restantes para alerta preventiva FEFO' },
+    // Alerta Vencimiento (RN-008): días que faltan para vencer.
+    { clave: 'ALERTA_VENCIMIENTO_CRITICO_DIAS', tipoDato: 'integer', valor: '7', descripcion: 'Días para vencer de la alerta crítica de vencimiento' },
+    { clave: 'ALERTA_VENCIMIENTO_PREVENTIVO_DIAS', tipoDato: 'integer', valor: '14', descripcion: 'Días para vencer de la alerta preventiva de vencimiento' },
+    // Cantidad máxima por pallet de cada envase (DPO-009).
+    ...[[barrilEuro, 16], [barrilSlim, 15], [cajaLatas, 72], [petainer, 9]].map(([envase, maximo]) => ({
+      clave: `CONFIG_ENVASE_MAX_${(envase as { idEnvase: number }).idEnvase}`, tipoDato: 'integer', valor: String(maximo),
+      descripcion: `Cantidad máxima por pallet de ${(envase as { nombreEnvase: string }).nombreEnvase}`,
+    })),
   ];
 
   for (const p of parametros) {

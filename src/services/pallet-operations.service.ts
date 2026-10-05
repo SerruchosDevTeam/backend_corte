@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { isPlantChief } from './user-state.service';
 import { mapEnvaseToFrontend } from '../lib/mappers';
+import { maxNivelesTorre, zonaValida } from './camara-reglas.service';
 
 export class PalletOperationError extends Error {
   constructor(message: string, public status = 409) { super(message); }
@@ -63,14 +64,13 @@ export async function palletOperation(actorId: number, operation:
         if (!isPlantChief(actor.tipoUsuario.nombreTipo)) throw new PalletOperationError('Solo el jefe de planta puede reorganizar la cámara.', 403);
         const { row, col, nivel } = move.posicion;
         const lata = mapEnvaseToFrontend(item.entry.pallet.tipoEnvase.nombreEnvase) === 'Lata';
-        const validZone = row === 3 ? col === 2 || (col === 1 && lata) : row >= 0 && row < 3 && (lata ? col >= 0 && col <= 2 : col >= 3 && col <= 5);
-        if (!validZone) throw new PalletOperationError('El envase no corresponde a esa zona.', 400);
+        if (!zonaValida(row, col, lata)) throw new PalletOperationError('El envase no corresponde a esa zona.', 400);
         const source = item.posicion;
         items = items.filter(p => p.id !== item.id);
         compact(source);
         const stack = items.filter(p => cell(p.posicion, move.posicion));
         const configuredLevels = positions.filter(p => p.fila === 'ABCD'[row] && p.columna === String(col + 1)).length;
-        const maxLevels = row === 1 && col === 3 ? 3 : (row === 2 && col === 3) || (row === 3 && col === 2) ? 2 : 4;
+        const maxLevels = maxNivelesTorre(row, col);
         if (stack.length >= Math.min(configuredLevels, maxLevels) || (lata && stack.length > 0) || stack.some(p => mapEnvaseToFrontend(p.entry.pallet.tipoEnvase.nombreEnvase) === 'Lata') || nivel > stack.length + 1) {
           throw new PalletOperationError('La posición está llena o no permite ese apilado.', 400);
         }

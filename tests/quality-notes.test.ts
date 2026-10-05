@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agregarNotaCalidad, PalletOperationError } from '../src/services/pallet-operations.service';
 import { notaCalidadSchema } from '../src/schemas/pallet-operations.schema';
-import { createPallet } from '../src/services/pallet.service';
+import { crearPalletSchema } from '../src/schemas/pallet.schema';
 
 test('notas de calidad: valida texto y guarda en pallets dentro y fuera de cámara', async () => {
   assert.equal(notaCalidadSchema.safeParse({ nota: ' ' }).success, false);
@@ -32,8 +32,10 @@ test('notas de calidad: no escribe para una cuenta inactiva o un pallet inexiste
   }
 });
 
-test('ingreso: rechaza cantidades inválidas antes de consultar o escribir en la base de datos', async () => {
+test('ingreso: rechaza cantidades inválidas antes de consultar o escribir en la base de datos', () => {
   for (const cantidadCajas of [0, -1, 61, 1.5, 'abc', '', '1e999', '1e1', ' ']) {
-    await assert.rejects(createPallet({ cantidadCajas, codigoLoteNuevo: 'TEST', fechaProducida: new Date().toISOString(), estilo: 'Porter', envase: 'Barril', posicion: { row: 0, col: 3 } }), /entero entre 1 y 60/);
+    const result = crearPalletSchema.safeParse({ cantidadCajas, codigoLoteNuevo: '26-001', fechaProducida: '2026-01-01', estilo: 'Porter', envase: 'Barril', posicion: { row: 0, col: 3 } });
+    assert.equal(result.success, false);
+    assert.match(result.error!.issues.map(issue => issue.message).join(' '), /entero entre 1 y 60/);
   }
 });

@@ -1,30 +1,29 @@
-import { Request, Response } from 'express';
-import { ServiceError } from '../lib/service-error';
+import { RequestHandler } from 'express';
+import { sendError, sendSuccess } from '../lib/apiResponse';
+import { ServiceError, prismaErrorCode } from '../lib/service-error';
+import { crearPalletSchema } from '../schemas/pallet.schema';
 import * as palletService from '../services/pallet.service';
 
-export const getListaIngresos = async (_req: Request, res: Response) => {
-  try { res.json({ success: true, data: await palletService.listIngresos() }); }
+export const getListaIngresos: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await palletService.listIngresos()); }
   catch (error) {
     console.error('Error al obtener lista de ingresos:', error);
-    res.status(500).json({ success: false, error: 'Error interno del servidor' });
+    return sendError(res, 'Error interno del servidor', 500);
   }
 };
 
-export const crearPallet = async (req: Request, res: Response): Promise<void> => {
+export const crearPallet: RequestHandler = async (req, res) => {
+  const parsed = crearPalletSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return sendError(res, parsed.error.issues.map(issue => issue.message).join(' '), 400);
   try {
-    const { cantidadCajas, codigoLoteNuevo, fechaProducida, estilo, envase, posicion } = req.body;
-    if (!cantidadCajas || !codigoLoteNuevo || !fechaProducida || !estilo || !envase || !posicion) {
-      res.status(400).json({ success: false, error: 'Faltan campos para crear el pallet y el lote' });
-      return;
-    }
-    const nuevoPallet = await palletService.createPallet({ cantidadCajas, codigoLoteNuevo, fechaProducida, estilo, envase, posicion });
-    res.status(201).json({ success: true, data: nuevoPallet });
+    return sendSuccess(res, await palletService.createPallet(parsed.data, req.user!.idUsuario), 201);
   } catch (error) {
-    if (error instanceof ServiceError) {
-      res.status(error.status).json({ success: false, error: error.message });
-      return;
+    if (error instanceof ServiceError) return sendError(res, error.message, error.status);
+    // Dos ingresos simultáneos en la misma torre o con el mismo lote nuevo.
+    if (['P2034', 'P2002'].includes(prismaErrorCode(error) ?? '')) {
+      return sendError(res, 'Otro usuario registró un ingreso al mismo tiempo. Revise la ubicación y vuelva a confirmar.', 409);
     }
-    console.error('Error:', error);
-    res.status(500).json({ success: false, error: 'Error interno' });
+    console.error('Error al registrar el ingreso:', error);
+    return sendError(res, 'No se pudo registrar el ingreso.', 500);
   }
 };

@@ -29,8 +29,14 @@ export const crearPalletSchema = z.object({
     .refine(valor => valor <= hoyEnChile(), { message: 'La fecha de envasado no puede ser futura.' }),
   estilo: z.string().trim().min(1, { message: 'Seleccione un estilo.' }),
   envase: z.string().trim().min(1, { message: 'Seleccione un tipo de envase.' }),
-  posicion: z.object({ row: coordenada(0, 3), col: coordenada(0, 5), nivel: coordenada(1, 4).optional() }, { message: POSICION_INVALIDA }).strict(),
   nota: z.string().trim().max(2000, { message: 'La nota de calidad admite hasta 2000 caracteres.' }).optional(),
 }).strict();
 
 export type CrearPalletInput = z.infer<typeof crearPalletSchema>;
+
+/** Ubicar en la cámara un pallet del patio (RF-ING-07): celda y, opcionalmente, el nivel que vio el usuario. */
+export const ubicarPalletSchema = z.object({
+  posicion: z.object({ row: coordenada(0, 3), col: coordenada(0, 5), nivel: coordenada(1, 4).optional() }, { message: POSICION_INVALIDA }).strict(),
+}).strict();
+
+export type UbicarPalletInput = z.infer<typeof ubicarPalletSchema>;

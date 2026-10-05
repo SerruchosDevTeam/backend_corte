@@ -152,8 +152,8 @@ test('configuración: parámetros de operación con valores por defecto, validac
     })) as any;
     // Sin filas en la BD se usan los valores del cliente (RN-008, DPO-009).
     let result = await call('get', '/parametros');
-    assert.deepEqual(result.body.data, { vencimientoCriticoDias: 7, vencimientoPreventivoDias: 14, maxNivelesTorre: 4, capacidadCamara: 45, cantidadMaximaPorEnvase: { Lata: 72, Barril: 16 }, reglas: [] });
-    const nuevos = { vencimientoCriticoDias: 10, vencimientoPreventivoDias: 20, maxNivelesTorre: 3, capacidadCamara: 40 };
+    assert.deepEqual(result.body.data, { vencimientoCriticoDias: 7, vencimientoPreventivoDias: 14, fueraDeFrioCriticoHoras: 6, fueraDeFrioPreventivoHoras: 12, maxNivelesTorre: 4, capacidadCamara: 45, cantidadMaximaPorEnvase: { Lata: 72, Barril: 16 }, reglas: [] });
+    const nuevos = { vencimientoCriticoDias: 10, vencimientoPreventivoDias: 20, fueraDeFrioCriticoHoras: 4, fueraDeFrioPreventivoHoras: 8, maxNivelesTorre: 3, capacidadCamara: 40 };
     for (const invalido of [{ ...nuevos, vencimientoCriticoDias: 20 }, { ...nuevos, maxNivelesTorre: 0 }, { ...nuevos, capacidadCamara: '40' }, { ...nuevos, extra: 1 }]) {
       assert.equal((await call('put', '/parametros', invalido)).code, 400);
     }
@@ -162,6 +162,7 @@ test('configuración: parámetros de operación con valores por defecto, validac
     assert.equal(result.code, 200);
     assert.deepEqual(result.body.data, nuevos);
     assert.equal(guardados.get('MAX_NIVELES_BARRIL').valor, '3');
+    assert.equal(guardados.get('ALERTA_CRITICA_HORAS').valor, '4');
     assert.equal(capacidad, 40);
     // Las reglas activas viajan con los parámetros; las inactivas no.
     const regla = (nombre: string, activo: boolean) => ({ clave: `CONFIG_ALERTA_${nombre}`, valor: JSON.stringify({ nombre, tipo: 'STOCK_MINIMO', valor: 5, orden: 'FEFO', activo }) });

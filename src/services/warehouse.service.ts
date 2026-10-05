@@ -13,6 +13,11 @@ interface FrontendPallet {
   cantidad: number;
   envase: string;
   notasCalidad?: string[];
+  /** Pallets del patio: llegada exacta y plazo fuera de frío del estilo (RN-007). */
+  ingresoPatio?: string;
+  horasMaxFueraDeFrio?: number;
+  /** Superó su plazo fuera de frío antes de entrar a la cámara (RN-029). */
+  excedioFueraDeFrio?: boolean;
 }
 
 interface GridInfo {
@@ -79,6 +84,7 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
             },
           },
           tipoEnvase: true,
+          alertas: { where: { tipoAlerta: 'FUERA_DE_FRIO' }, select: { idAlerta: true } },
           notasCalidad: {
             select: {
               contenido: true,
@@ -113,8 +119,12 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
       cantidad: pallet.cantidadProductos,
       envase: mapEnvaseToFrontend(pallet.tipoEnvase.nombreEnvase),
       ...(notas.length > 0 ? { notasCalidad: notas } : {}),
+      ...(pallet.alertas.length > 0 ? { excedioFueraDeFrio: true } : {}),
     };
   });
+
+  // La vista principal también trae los pallets del patio, que esperan entrar a la cámara (DPO-005).
+  if (rawId === 'main') pallets.push(...await palletsEnPatio());
 
   // 4. Calcular estadísticas
   const palletsEnCamara = pallets.filter((p) => p.estado === 'En Cámara');
@@ -140,4 +150,27 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
   };
 
   return response;
+}
+
+async function palletsEnPatio(): Promise<FrontendPallet[]> {
+  const enPatio = await prisma.palletPosicion.findMany({
+    where: { pallet: { estado: 'PATIO' }, posicion: { bodega: { tipo: 'PATIO' } } },
+    include: { pallet: { include: { lote: { include: { tipoCerveza: true } }, tipoEnvase: true, notasCalidad: { select: { contenido: true }, orderBy: { fecha: 'desc' } } } } },
+    orderBy: { fechaIngreso: 'asc' },
+  });
+  return enPatio.map(({ pallet, fechaIngreso }) => ({
+    id: pallet.idPallet.toString(),
+    lote: pallet.lote.codigoLote,
+    estilo: mapEstiloToFrontend(pallet.lote.tipoCerveza.nombreCerveza),
+    fechaEnvasado: pallet.lote.fechaProducida.toISOString(),
+    fechaVencimiento: pallet.fechaVencimiento.toISOString(),
+    // Fuera de la grilla de la cámara.
+    posicion: { row: -1, col: -1, nivel: 0 },
+    estado: mapEstadoToFrontend(pallet.estado),
+    cantidad: pallet.cantidadProductos,
+    envase: mapEnvaseToFrontend(pallet.tipoEnvase.nombreEnvase),
+    ingresoPatio: fechaIngreso.toISOString(),
+    horasMaxFueraDeFrio: pallet.lote.tipoCerveza.horasMaxFueraACamara,
+    ...(pallet.notasCalidad.length > 0 ? { notasCalidad: pallet.notasCalidad.map(n => n.contenido) } : {}),
+  }));
 }

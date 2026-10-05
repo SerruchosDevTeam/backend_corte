@@ -135,9 +135,14 @@ export async function setEstado(resource: 'envases' | 'cervezas' | 'alertas', id
 const CLAVES = {
   vencimientoCriticoDias: 'ALERTA_VENCIMIENTO_CRITICO_DIAS',
   vencimientoPreventivoDias: 'ALERTA_VENCIMIENTO_PREVENTIVO_DIAS',
+  // Alerta Fuera de frío del patio (RN-008): horas restantes del plazo.
+  fueraDeFrioCriticoHoras: 'ALERTA_CRITICA_HORAS',
+  fueraDeFrioPreventivoHoras: 'ALERTA_PREVENTIVA_HORAS',
   maxNivelesTorre: 'MAX_NIVELES_BARRIL',
 } as const;
-export const PARAMETROS_PREDETERMINADOS: ParametrosInput = { vencimientoCriticoDias: 7, vencimientoPreventivoDias: 14, maxNivelesTorre: 4, capacidadCamara: 45 };
+export const PARAMETROS_PREDETERMINADOS: ParametrosInput = {
+  vencimientoCriticoDias: 7, vencimientoPreventivoDias: 14, fueraDeFrioCriticoHoras: 6, fueraDeFrioPreventivoHoras: 12, maxNivelesTorre: 4, capacidadCamara: 45,
+};
 
 /** Umbrales y capacidades vigentes; se puede leer dentro de una transacción. */
 export async function getParametros(db: Db = prisma): Promise<ParametrosInput> {
@@ -152,6 +157,8 @@ export async function getParametros(db: Db = prisma): Promise<ParametrosInput> {
   return {
     vencimientoCriticoDias: leer('vencimientoCriticoDias'),
     vencimientoPreventivoDias: leer('vencimientoPreventivoDias'),
+    fueraDeFrioCriticoHoras: leer('fueraDeFrioCriticoHoras'),
+    fueraDeFrioPreventivoHoras: leer('fueraDeFrioPreventivoHoras'),
     maxNivelesTorre: leer('maxNivelesTorre'),
     capacidadCamara: camara ? Number(camara.capacidad) : PARAMETROS_PREDETERMINADOS.capacidadCamara,
   };

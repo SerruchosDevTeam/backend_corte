@@ -327,6 +327,38 @@ async function main() {
 
   console.log(`   ${palletsSeed.length} pallets creados y posicionados`);
 
+  // ── 7b. Pallets en el patio (DPO-005): esperan entrar a la cámara ──────────
+  // La hora de llegada al patio inicia el plazo fuera de frío (RN-007): uno crítico,
+  // uno preventivo y uno óptimo para la alerta Fuera de frío.
+
+  console.log('🚚 Registrando pallets en el patio...');
+  const posicionPatio = await prisma.posicion.create({
+    data: { idBodega: patio.idBodega, fila: 'P', columna: '1', nivel: 1, espacioFisico: 'Patio' },
+  });
+  const palletsPatio = [
+    { codigo: '26-024', cerveza: lager, envase: barrilEuro, cantidad: 16, horasEnPatio: 20 },
+    { codigo: '26-025', cerveza: stout, envase: barrilSlim, cantidad: 15, horasEnPatio: 62 },
+    { codigo: '26-026', cerveza: ipa, envase: cajaLatas, cantidad: 72, horasEnPatio: 2 },
+  ];
+  for (const pp of palletsPatio) {
+    const lote = await crearLote(pp.cerveza, pp.codigo, 0);
+    const llegada = new Date(Date.now() - pp.horasEnPatio * 3600_000);
+    const fechaVencimiento = new Date(lote.fechaProducida);
+    fechaVencimiento.setUTCDate(fechaVencimiento.getUTCDate() + pp.cerveza.vidaUtil);
+    const pallet = await prisma.pallet.create({
+      data: {
+        idLote: lote.idLote, idEnvase: pp.envase.idEnvase, cantidadProductos: pp.cantidad,
+        fechaCreacion: llegada, fechaIngreso: llegada, fechaVencimiento, estado: EstadoPallet.PATIO,
+      },
+    });
+    await prisma.palletPosicion.create({
+      data: { idPallet: pallet.idPallet, idPosicion: posicionPatio.idPosicion, cantidad: pp.cantidad, fechaIngreso: llegada },
+    });
+    await prisma.movimiento.create({
+      data: { idUsuario: yanet.idUsuario, idPallet: pallet.idPallet, idPosicionDestino: posicionPatio.idPosicion, fechaMovimiento: llegada, cantidad: pp.cantidad },
+    });
+  }
+
   // ── 8. Nota de calidad de ejemplo ──────────────────────────────────────────
 
   console.log('📝 Creando nota de calidad de ejemplo...');
@@ -387,7 +419,7 @@ async function main() {
   console.log(`   - ${totalPosiciones} posiciones en Bodega 1 + 6 en Bodega 2`);
   console.log(`   - 5 roles, 4 usuarios`);
   console.log(`   - 5 estilos de cerveza, 4 tipos de envase`);
-  console.log(`   - 23 lotes, ${palletsSeed.length} pallets posicionados`);
+  console.log(`   - 26 lotes, ${palletsSeed.length} pallets en cámara y 3 en el patio`);
   console.log(`   - ${parametros.length} parámetros del sistema`);
 }
 

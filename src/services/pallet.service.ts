@@ -110,12 +110,14 @@ async function actorActivo(tx: Tx, actorId: number) {
 }
 
 /**
- * Registra un ingreso en el patio (RF-ING-01) con los datos ya validados por `crearPalletSchema`.
- * Desde ese momento corre su plazo fuera de frío (RN-007). Reglas: lote reutilizable del mismo
- * estilo (DPO-006), cantidad máxima del envase (DPO-009), movimiento con autor (H-05) y nota (H-01).
+ * Registra un ingreso con los datos ya validados por `crearPalletSchema`. Hay dos caminos:
+ * - sin `posicion`, queda en el patio (RF-ING-01) y corre su plazo fuera de frío (RN-007);
+ * - con `posicion`, entra directo a la cámara en el primer nivel libre de la torre (DPO-014).
+ * Reglas comunes: lote reutilizable del mismo estilo (DPO-006), cantidad máxima del envase
+ * (DPO-009), movimiento con autor (H-05) y nota (H-01).
  */
 export async function createPallet(
-  { cantidadCajas: cantidad, codigoLoteNuevo: codigoLote, fechaProducida, estilo, envase, nota }: CrearPalletInput,
+  { cantidadCajas: cantidad, codigoLoteNuevo: codigoLote, fechaProducida, estilo, envase, nota, posicion }: CrearPalletInput,
   actorId: number,
   client = prisma,
 ) {
@@ -144,7 +146,9 @@ export async function createPallet(
     const fechaVencimiento = new Date(fechaEnvasado);
     fechaVencimiento.setUTCDate(fechaVencimiento.getUTCDate() + cervezaEncontrada.vidaUtil);
 
-    const patio = await posicionPatio(tx);
+    const lata = mapEnvaseToFrontend(envaseEncontrado.nombreEnvase) === 'Lata';
+    const camara = posicion ? await destinoEnCamara(tx, posicion, lata) : null;
+    const destino = camara ? camara.posicionDestino : await posicionPatio(tx);
     const ahora = new Date();
     const pallet = await tx.pallet.create({
       data: {
@@ -152,19 +156,21 @@ export async function createPallet(
         fechaVencimiento,
         fechaCreacion: ahora,
         fechaIngreso: ahora,
-        estado: 'PATIO',
+        estado: camara ? 'EN_CAMARA' : 'PATIO',
         tipoEnvase: { connect: { idEnvase: envaseEncontrado.idEnvase } },
         lote: loteExistente
           ? { connect: { idLote: loteExistente.idLote } }
           : { create: { codigoLote, fechaProducida: fechaEnvasado, tipoCerveza: { connect: { idCerveza: cervezaEncontrada.idCerveza } } } },
       },
     });
-    // La hora exacta de llegada al patio inicia el plazo fuera de frío (DPO-001).
-    await tx.palletPosicion.create({ data: { idPallet: pallet.idPallet, idPosicion: patio.idPosicion, cantidad, fechaIngreso: ahora } });
-    await tx.movimiento.create({ data: { idUsuario: actorId, idPallet: pallet.idPallet, idPosicionDestino: patio.idPosicion, fechaMovimiento: ahora, cantidad } });
+    // En el patio, la hora exacta de llegada inicia el plazo fuera de frío (DPO-001).
+    await tx.palletPosicion.create({ data: { idPallet: pallet.idPallet, idPosicion: destino.idPosicion, cantidad, fechaIngreso: ahora } });
+    await tx.movimiento.create({ data: { idUsuario: actorId, idPallet: pallet.idPallet, idPosicionDestino: destino.idPosicion, fechaMovimiento: ahora, cantidad } });
     if (nota) await tx.notaCalidad.create({ data: { idPallet: pallet.idPallet, idUsuario: actorId, fecha: ahora, contenido: nota } });
 
-    return { ...pallet, ingresoPatio: ahora.toISOString() };
+    return camara
+      ? { ...pallet, posicion: { row: posicion!.row, col: posicion!.col, nivel: camara.nivel } }
+      : { ...pallet, ingresoPatio: ahora.toISOString() };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
 }
 

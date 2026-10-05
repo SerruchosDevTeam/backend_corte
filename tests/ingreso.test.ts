@@ -72,8 +72,9 @@ test('esquema de ingreso: rechaza fechas de envasado futuras o inválidas', () =
   assert.equal(crearPalletSchema.parse({ ...base, fechaProducida: '2026-09-30T00:00:00.000Z' }).fechaProducida, '2026-09-30');
 });
 
-test('esquemas: el ingreso no recibe posición; ubicar exige una celda de la grilla', () => {
-  assert.notEqual(errores({ posicion: { row: 0, col: 3 } }), '', 'la posición se elige al ubicar en la cámara');
+test('esquemas: la posición del ingreso es opcional; ubicar exige una celda de la grilla', () => {
+  assert.equal(errores({ posicion: { row: 0, col: 3 } }), '');
+  assert.match(errores({ posicion: { row: 4, col: 0 } }), /posición seleccionada no existe/);
   assert.notEqual(errores({ extra: true }), '');
   assert.equal(ubicarPalletSchema.safeParse({ posicion: { row: 4, col: 0 } }).success, false);
   assert.equal(ubicarPalletSchema.safeParse({ posicion: { row: 0, col: 3, nivel: 2 } }).success, true);
@@ -90,6 +91,18 @@ test('ingreso: registra el pallet en el patio con la hora de llegada, movimiento
   assert.deepEqual([escrito.movimiento[0].idUsuario, escrito.movimiento[0].idPosicionDestino], [3, PATIO]);
   assert.equal(escrito.notaCalidad[0].contenido, 'Sin novedades');
   assert.ok(escrito.pallet[0].lote.create, 'crea un lote nuevo');
+});
+
+test('ingreso directo a la cámara: primer nivel libre de la torre, sin pasar por el patio', async () => {
+  const { client, escrito } = cliente({ ocupados: 2 });
+  const pallet = await createPallet({ ...base, posicion: { row: 0, col: 3 } }, 3, client);
+  assert.equal(pallet.estado, 'EN_CAMARA');
+  assert.deepEqual((pallet as any).posicion, { row: 0, col: 3, nivel: 3 });
+  assert.equal(escrito.palletPosicion[0].idPosicion, 103);
+  assert.equal(escrito.movimiento[0].idPosicionDestino, 103);
+  await rechaza(createPallet({ ...base, posicion: { row: 0, col: 3, nivel: 1 } }, 1, cliente({ ocupados: 1 }).client), 409, /primer nivel libre ahora es el 2/);
+  await rechaza(createPallet({ ...base, posicion: { row: 0, col: 3 } }, 1, cliente({ ocupados: 4 }).client), 409, /llena/);
+  await rechaza(createPallet({ ...base, envase: 'Lata', posicion: { row: 0, col: 3 } }, 1, cliente().client), 400, /zona/);
 });
 
 test('ingreso: reutiliza un lote existente del mismo estilo y rechaza otro estilo', async () => {

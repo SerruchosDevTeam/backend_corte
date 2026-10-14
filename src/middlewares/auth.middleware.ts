@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { sendError } from '../lib/apiResponse';
+import { prisma } from '../lib/prisma';
 
 export interface TokenPayload {
     idUsuario: number;
@@ -18,7 +19,7 @@ declare global {
     }
 }
 
-export const requireAuth = (req: Request, res: Response, next: NextFunction): void => {
+export const requireAuth = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const authHeader = req.headers.authorization;
     const token = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
 
@@ -29,11 +30,26 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction): vo
 
     const secret = process.env.JWT_SECRET || 'corte_jwt_secret_key_2024_secure';
 
+    let decoded: TokenPayload;
     try {
-        const decoded = jwt.verify(token, secret) as TokenPayload;
+        decoded = jwt.verify(token, secret) as TokenPayload;
+    } catch {
+        sendError(res, 'Token inválido o expirado', 401);
+        return;
+    }
+
+    try {
+        const user = await prisma.usuario.findUnique({
+            where: { idUsuario: decoded.idUsuario },
+            select: { estado: true },
+        });
+        if (!user?.estado) {
+            sendError(res, 'Tu cuenta está inactiva. Contacta al Jefe de planta.', 403);
+            return;
+        }
         req.user = decoded;
         next();
     } catch {
-        sendError(res, 'Token inválido o expirado', 401);
+        sendError(res, 'No se pudo validar el estado de la cuenta.', 500);
     }
 };

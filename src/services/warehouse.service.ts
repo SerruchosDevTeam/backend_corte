@@ -7,6 +7,7 @@ interface FrontendPallet {
   lote: string;
   estilo: string;
   fechaEnvasado: string;
+  fechaVencimiento: string;
   posicion: { row: number; col: number; nivel: number };
   estado: string;
   cantidad: number;
@@ -102,6 +103,7 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
       lote: pallet.lote.codigoLote,
       estilo: mapEstiloToFrontend(pallet.lote.tipoCerveza.nombreCerveza),
       fechaEnvasado: pallet.lote.fechaProducida.toISOString(),
+      fechaVencimiento: pallet.fechaVencimiento.toISOString(),
       posicion: {
         row: mapFilaToRow(posicion.fila),
         col: mapColumnaToCol(posicion.columna),

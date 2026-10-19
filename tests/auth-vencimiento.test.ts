@@ -26,6 +26,7 @@ test('US21-CP-01: la cámara entrega el vencimiento persistido aunque cambie la 
       posicion: { fila: 'A', columna: '1', nivel: 1 },
       pallet: {
         idPallet: 1, estado: 'EN_CAMARA', cantidadProductos: 10,
+        fechaIngreso: new Date('2026-08-02T00:00:00Z'),
         fechaVencimiento: new Date('2026-11-09T00:00:00Z'),
         lote: { codigoLote: 'QA-VIDA-UTIL', fechaProducida: new Date('2026-08-01T00:00:00Z'), tipoCerveza: { nombreCerveza: 'Lager', vidaUtil: 200 } },
         tipoEnvase: { nombreEnvase: 'Caja Latas' }, notasCalidad: [],
@@ -34,6 +35,7 @@ test('US21-CP-01: la cámara entrega el vencimiento persistido aunque cambie la 
     const result = await getWarehouseGrid('1');
     assert.equal(result.pallets[0].fechaVencimiento, '2026-11-09T00:00:00.000Z');
     assert.equal(result.pallets[0].fechaEnvasado, '2026-08-01T00:00:00.000Z');
+    assert.equal(result.pallets[0].fechaIngreso, '2026-08-02T00:00:00.000Z');
   } finally {
     prisma.bodega.findUnique = original.bodega;
     prisma.palletPosicion.findMany = original.posiciones;

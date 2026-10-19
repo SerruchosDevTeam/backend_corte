@@ -102,3 +102,9 @@ Los catálogos usan `tipo_envase` y `tipo_cerveza`; no requieren migraciones ni 
 Las reglas de alertas se almacenan como JSON en `parametro`, bajo claves `CONFIG_ALERTA_…`. Las cuatro reglas iniciales aparecen sin configurar/inactivas hasta guardarlas. Este catálogo no está conectado aún a la evaluación automática de alertas ni reemplaza los parámetros operativos anteriores. La tabla de permisos del frontend muestra los accesos actuales a las secciones por cargo y es solo de consulta.
 
 Pruebas: `node --import tsx --test tests/*.test.ts`.
+
+### Despacho individual completo o parcial
+
+`POST /api/pallets/:id/despacho` recibe `{ destino, cantidad? }`. La cantidad debe ser un número entero positivo que no supere el saldo vigente; omitirla conserva el despacho completo. La respuesta incluye `data.guardado`, `data.cantidadDespachada` y `data.saldo`. Un parcial actualiza ambas cantidades y conserva el pallet en cámara; una salida completa conserva la transición a `EN_CAMION` y libera la posición. Cantidades inválidas devuelven 400 y conflictos concurrentes devuelven 409 sin confirmar cambios. El despacho múltiple sigue enviando pallets completos.
+
+La grilla de cámara entrega `fechaIngreso` del pallet junto con `fechaVencimiento`, para ordenar la salida por vencimiento, ingreso e ID numérico.

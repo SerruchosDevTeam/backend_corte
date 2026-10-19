@@ -8,4 +8,4 @@ export const notaCalidadSchema = z.object({ nota: z.string().trim().min(1).max(2
 export const updatePalletSchema = z.object({ posicion, nota: z.string().trim().max(2000).optional() }).strict();
 
 export const dispatchManySchema = z.object({ ids: z.array(palletIdSchema).min(1).max(200).refine(ids => new Set(ids).size === ids.length), destino: z.string().trim().min(1).max(150) }).strict();
-export const dispatchSchema = z.object({ destino: z.string().trim().min(1).max(150) }).strict();
+export const dispatchSchema = z.object({ destino: z.string().trim().min(1).max(150), cantidad: z.number().int().positive().max(2147483647).optional() }).strict();

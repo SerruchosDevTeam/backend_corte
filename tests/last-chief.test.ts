@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../src/lib/prisma';
 import router from '../src/routes/usuarios';
-import { changeUser } from '../src/lib/user-state';
+import { changeUser } from '../src/services/user-state.service';
 
 test('último jefe: desactivación y cambio de cargo protegidos', async () => {
   const original = prisma.$transaction;

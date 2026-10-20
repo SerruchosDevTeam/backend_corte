@@ -5,16 +5,22 @@ import { requireAuth } from '../src/middlewares/auth.middleware';
 import { prisma } from '../src/lib/prisma';
 import { getWarehouseGrid } from '../src/services/warehouse.service';
 
-test('CP-AUTH-05: token firmado vencido devuelve 401 y no ejecuta la operación protegida', () => {
+test('CP-AUTH-05: token firmado vencido devuelve 401 y no ejecuta la operación protegida', async () => {
   const secret = process.env.JWT_SECRET || 'corte_jwt_secret_key_2024_secure';
-  for (const [expiresIn, expected] of [[-60, 401], [3600, 200]] as const) {
-    const token = jwt.sign({ idUsuario: 7, rut: '12345678-5', rol: 'JEFE_PLANTA' }, secret, { expiresIn });
-    let called = false;
-    const response = { code: 200, body: undefined as any, status(code: number) { this.code = code; return this; }, json(body: unknown) { this.body = body; return this; } };
-    requireAuth({ headers: { authorization: `Bearer ${token}` } } as any, response as any, () => { called = true; });
-    assert.equal(response.code, expected);
-    assert.equal(called, expected === 200);
-    if (expected === 401) assert.equal(response.body.success, false);
+  const original = prisma.usuario.findUnique;
+  try {
+    prisma.usuario.findUnique = (async () => ({ estado: true })) as any;
+    for (const [expiresIn, expected] of [[-60, 401], [3600, 200]] as const) {
+      const token = jwt.sign({ idUsuario: 7, rut: '12345678-5', rol: 'JEFE_PLANTA' }, secret, { expiresIn });
+      let called = false;
+      const response = { code: 200, body: undefined as any, status(code: number) { this.code = code; return this; }, json(body: unknown) { this.body = body; return this; } };
+      await requireAuth({ headers: { authorization: `Bearer ${token}` } } as any, response as any, () => { called = true; });
+      assert.equal(response.code, expected);
+      assert.equal(called, expected === 200);
+      if (expected === 401) assert.equal(response.body.success, false);
+    }
+  } finally {
+    prisma.usuario.findUnique = original;
   }
 });
 

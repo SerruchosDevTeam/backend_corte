@@ -12,7 +12,7 @@ const same = (a: Location, b: Location) => a.row === b.row && a.col === b.col &&
 const cell = (a: Location, b: Location) => a.row === b.row && a.col === b.col;
 
 export async function palletOperation(actorId: number, operation:
-  | { kind: 'dispatch'; id: number; destino: string }
+  | { kind: 'dispatch'; id: number; destino: string; cantidad?: number }
   | { kind: 'dispatch-many'; ids: number[]; destino: string }
   | { kind: 'move'; moves: Move[]; expected?: Move[]; nota?: string }, client = prisma) {
   return client.$transaction(async tx => {
@@ -40,6 +40,7 @@ export async function palletOperation(actorId: number, operation:
         .forEach((p, i) => { p.posicion = { ...p.posicion, nivel: i + 1 }; });
     };
     const now = new Date();
+    let dispatchSummary: { cantidadDespachada: number; saldo: number } | undefined;
     if (operation.kind === 'dispatch' || operation.kind === 'dispatch-many') {
       const ids = operation.kind === 'dispatch' ? [operation.id] : operation.ids;
       if (!ids.length || new Set(ids).size !== ids.length || ids.some(id => !items.some(p => p.id === id && p.entry.pallet.estado === 'EN_CAMARA'))) {
@@ -48,12 +49,24 @@ export async function palletOperation(actorId: number, operation:
       for (const id of ids) {
         const item = items.find(p => p.id === id);
         if (!item || item.entry.pallet.estado !== 'EN_CAMARA') throw new PalletOperationError('El pallet ya salió o no está en la cámara. Actualiza la lista.');
-        // Estado, liberación de espacio y registro se confirman juntos.
-        await tx.pallet.update({ where: { idPallet: item.id }, data: { estado: 'EN_CAMION' } });
-        await tx.palletPosicion.delete({ where: { idPallet: item.id } });
-        await tx.movimiento.create({ data: { idUsuario: actorId, idPallet: item.id, idPosicionOrigen: item.entry.idPosicion, fechaMovimiento: now, cantidad: item.entry.cantidad, destino: operation.destino } });
-        items = items.filter(p => p.id !== item.id);
-        compact(item.posicion);
+        const disponible = item.entry.cantidad;
+        const cantidad = operation.kind === 'dispatch' ? operation.cantidad ?? disponible : disponible;
+        if (!Number.isInteger(cantidad) || cantidad <= 0 || cantidad > disponible) {
+          throw new PalletOperationError('La cantidad debe ser un entero mayor que cero y no superar el saldo disponible.', 400);
+        }
+        const saldo = disponible - cantidad;
+        // Cantidad, estado, ubicación y movimiento se confirman juntos.
+        if (saldo > 0) {
+          await tx.pallet.update({ where: { idPallet: item.id }, data: { cantidadProductos: saldo } });
+          await tx.palletPosicion.update({ where: { idPallet: item.id }, data: { cantidad: saldo } });
+        } else {
+          await tx.pallet.update({ where: { idPallet: item.id }, data: { estado: 'EN_CAMION' } });
+          await tx.palletPosicion.delete({ where: { idPallet: item.id } });
+          items = items.filter(p => p.id !== item.id);
+          compact(item.posicion);
+        }
+        await tx.movimiento.create({ data: { idUsuario: actorId, idPallet: item.id, idPosicionOrigen: item.entry.idPosicion, fechaMovimiento: now, cantidad, destino: operation.destino } });
+        if (operation.kind === 'dispatch') dispatchSummary = { cantidadDespachada: cantidad, saldo };
       }
     } else {
       for (const move of operation.moves) {
@@ -90,7 +103,7 @@ export async function palletOperation(actorId: number, operation:
         await tx.notaCalidad.create({ data: { idPallet: id, idUsuario: actorId, fecha: now, contenido: operation.nota.trim() } });
       }
     }
-    return { guardado: true };
+    return { guardado: true, ...dispatchSummary };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
 }
 

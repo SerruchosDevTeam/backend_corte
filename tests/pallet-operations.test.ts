@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { palletOperation } from '../src/lib/pallet-operations';
+import { palletOperation } from '../src/services/pallet-operations.service';
+import { dispatchSchema } from '../src/schemas/pallet-operations.schema';
+import { Prisma } from '@prisma/client';
+import { prisma } from '../src/lib/prisma';
+import { despacharPallet } from '../src/controllers/pallet-operations.controller';
 
 function database() {
   const positions = [3, 4, 5].flatMap(col => [1, 2, 3, 4].map(nivel => ({ idPosicion: col * 10 + nivel, fila: 'A', columna: String(col + 1), nivel, idBodega: 1 })));
-  const make = (id: number, pos: number) => ({ idPallet: id, idPosicion: pos, cantidad: 12, pallet: { estado: 'EN_CAMARA', tipoEnvase: { nombreEnvase: 'Barril Euro' } }, posicion: positions.find(p => p.idPosicion === pos)! });
+  const make = (id: number, pos: number) => ({ idPallet: id, idPosicion: pos, cantidad: 10, pallet: { cantidadProductos: 10, estado: 'EN_CAMARA', tipoEnvase: { nombreEnvase: 'Barril Euro' } }, posicion: positions.find(p => p.idPosicion === pos)! });
   let state = { entries: [make(1, 31), make(2, 32), make(3, 41)], movements: [] as any[], status: 'EN_CAMARA' };
-  let active = true; let role = 'Jefe de planta';
+  let active = true; let role = 'Jefe de planta'; let revision = 0; let failMovement = false;
   const db = { $transaction: async (callback: any, options: any) => {
     assert.equal(options.isolationLevel, 'Serializable');
+    const readRevision = revision;
     const draft = structuredClone(state);
     const result = await callback({
       usuario: { findUnique: async () => ({ estado: active, tipoUsuario: { nombreTipo: role } }) },
@@ -17,17 +22,97 @@ function database() {
       palletPosicion: {
         findMany: async () => structuredClone(draft.entries),
         delete: async ({ where }: any) => { draft.entries = draft.entries.filter(e => e.idPallet !== where.idPallet); },
-        update: async ({ where, data }: any) => { const entry = draft.entries.find(e => e.idPallet === where.idPallet)!; entry.idPosicion = data.idPosicion; entry.posicion = positions.find(p => p.idPosicion === data.idPosicion)!; },
+        update: async ({ where, data }: any) => { const entry = draft.entries.find(e => e.idPallet === where.idPallet)!; Object.assign(entry, data); if (data.idPosicion !== undefined) entry.posicion = positions.find(p => p.idPosicion === data.idPosicion)!; },
       },
-      pallet: { update: async ({ data }: any) => { draft.status = data.estado; } },
-      movimiento: { create: async ({ data }: any) => { draft.movements.push(data); } },
+      pallet: { update: async ({ where, data }: any) => { Object.assign(draft.entries.find(e => e.idPallet === where.idPallet)!.pallet, data); if (data.estado) draft.status = data.estado; } },
+      movimiento: { create: async ({ data }: any) => { if (failMovement) throw new Error('Movimiento fallido'); draft.movements.push(data); } },
       notaCalidad: { create: async () => {} },
     });
-    state = draft; return result;
+    if (readRevision !== revision) throw new Prisma.PrismaClientKnownRequestError('Conflicto serializable', { code: 'P2034', clientVersion: 'test' });
+    state = draft; revision++; return result;
   } } as any;
-  return { db, state: () => state, actor: (a: boolean, r: string) => { active = a; role = r; } };
+  return { db, state: () => state, actor: (a: boolean, r: string) => { active = a; role = r; }, failMovement: () => { failMovement = true; } };
 }
 const loc = (col: number, nivel = 1) => ({ row: 0, col, nivel });
+
+test('US18-CP-03: 10 menos 4 conserva saldo, estado y posición; rechaza 7 y 0 sin nuevas salidas', async () => {
+  const mock = database();
+  mock.actor(true, 'Personal de reparto');
+  const posiciones = mock.state().entries.map(p => [p.idPallet, p.idPosicion]);
+  const result = await palletOperation(5, { kind: 'dispatch', id: 1, destino: 'Despacho QA parcial', cantidad: 4 }, mock.db);
+  assert.deepEqual(result, { guardado: true, cantidadDespachada: 4, saldo: 6 });
+  const item = mock.state().entries.find(p => p.idPallet === 1)!;
+  assert.equal(item.cantidad, 6);
+  assert.equal(item.pallet.cantidadProductos, 6);
+  assert.equal(item.pallet.estado, 'EN_CAMARA');
+  assert.deepEqual(mock.state().entries.map(p => [p.idPallet, p.idPosicion]), posiciones);
+  assert.equal(mock.state().entries.reduce((total, p) => total + p.cantidad, 0), 26);
+  assert.equal(mock.state().movements.length, 1);
+  assert.equal(mock.state().movements[0].cantidad, 4);
+  assert.equal(mock.state().movements[0].destino, 'Despacho QA parcial');
+  for (const cantidad of [7, 0, -1, 1.5, NaN, Infinity]) {
+    const before = structuredClone(mock.state());
+    await assert.rejects(palletOperation(5, { kind: 'dispatch', id: 1, destino: 'QA', cantidad }, mock.db), /saldo disponible/);
+    assert.deepEqual(mock.state(), before);
+  }
+  assert.deepEqual(await palletOperation(5, { kind: 'dispatch', id: 1, destino: 'QA', cantidad: 6 }, mock.db), { guardado: true, cantidadDespachada: 6, saldo: 0 });
+  assert.equal(mock.state().status, 'EN_CAMION');
+  assert.equal(mock.state().entries.some(p => p.idPallet === 1), false);
+  assert.equal(mock.state().entries.find(p => p.idPallet === 2)!.idPosicion, 31);
+  assert.deepEqual(mock.state().movements.filter(m => m.destino).map(m => m.cantidad), [4, 6]);
+});
+
+test('US18-CP-03: contrato de cantidad estricta y despacho completo compatible', () => {
+  assert.equal(dispatchSchema.safeParse({ destino: 'QA' }).success, true);
+  assert.equal(dispatchSchema.safeParse({ destino: 'QA', cantidad: 4 }).success, true);
+  for (const cantidad of [null, '4', '', 0, -1, 1.5, NaN, Infinity, 2147483648]) {
+    assert.equal(dispatchSchema.safeParse({ destino: 'QA', cantidad }).success, false);
+  }
+});
+
+test('US18-CP-03: falla de movimiento revierte ambos saldos y no registra salidas', async () => {
+  const mock = database(); const before = structuredClone(mock.state());
+  mock.failMovement();
+  await assert.rejects(palletOperation(5, { kind: 'dispatch', id: 1, destino: 'QA', cantidad: 4 }, mock.db), /Movimiento fallido/);
+  assert.deepEqual(mock.state(), before);
+});
+
+test('US18-CP-03: conflicto serializable simulado evita confirmar dos descuentos incompatibles', async () => {
+  const mock = database();
+  const results = await Promise.allSettled([1, 2].map(() => palletOperation(5, { kind: 'dispatch', id: 1, destino: 'QA', cantidad: 6 }, mock.db)));
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  const rejected = results.find(r => r.status === 'rejected') as PromiseRejectedResult;
+  assert.equal(rejected.reason.code, 'P2034');
+  assert.equal(mock.state().entries.find(p => p.idPallet === 1)!.cantidad, 4);
+  assert.equal(mock.state().entries.find(p => p.idPallet === 1)!.pallet.cantidadProductos, 4);
+  assert.equal(mock.state().movements.length, 1);
+});
+
+test('US18-CP-03: controlador conserva cantidad, rechaza inputs y responde 409 al conflicto', async () => {
+  const original = prisma.$transaction;
+  const mock = database();
+  const response = () => ({ code: 200, body: null as any, status(code: number) { this.code = code; return this; }, json(body: unknown) { this.body = body; return this; } });
+  const invoke = async (body: unknown) => {
+    const res = response();
+    await despacharPallet({ params: { id: '1' }, body, user: { idUsuario: 5 } } as any, res as any, () => {});
+    return res;
+  };
+  try {
+    prisma.$transaction = mock.db.$transaction;
+    const res = await invoke({ destino: 'QA', cantidad: 4 });
+    assert.equal(res.code, 200);
+    assert.equal(res.body.data.saldo, 6);
+    assert.equal(mock.state().entries[0].pallet.cantidadProductos, 6);
+    const before = structuredClone(mock.state());
+    for (const cantidad of [7, 0, '4', null, -1, 1.5]) assert.equal((await invoke({ destino: 'QA', cantidad })).code, 400);
+    assert.deepEqual(mock.state(), before);
+    prisma.$transaction = (async () => { throw new Prisma.PrismaClientKnownRequestError('Conflicto', { code: 'P2034', clientVersion: 'test' }); }) as any;
+    const conflict = await invoke({ destino: 'QA', cantidad: 4 });
+    assert.equal(conflict.code, 409);
+    assert.equal(conflict.body.success, false);
+    assert.deepEqual(mock.state(), before);
+  } finally { prisma.$transaction = original; }
+});
 
 test('despacho libera la cámara, compacta la torre y registra una sola salida', async () => {
   const mock = database();

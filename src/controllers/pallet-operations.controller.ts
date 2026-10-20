@@ -23,8 +23,8 @@ export const despacharVariosPallets: RequestHandler = async (req, res) => {
 export const despacharPallet: RequestHandler = async (req, res) => {
   const parsedId = palletIdSchema.safeParse(Number(req.params.id));
   const data = dispatchSchema.safeParse(req.body);
-  if (!parsedId.success || !data.success) return sendError(res, 'Indica un pallet válido y un destino de hasta 150 caracteres.', 400);
-  try { return sendSuccess(res, await palletOperation(req.user!.idUsuario, { kind: 'dispatch', id: parsedId.data, destino: data.data.destino })); }
+  if (!parsedId.success || !data.success) return sendError(res, 'Indica un pallet válido, un destino de hasta 150 caracteres y una cantidad entera mayor que cero.', 400);
+  try { return sendSuccess(res, await palletOperation(req.user!.idUsuario, { kind: 'dispatch', id: parsedId.data, ...data.data })); }
   catch (error) { return failure(res, error); }
 };
 export const actualizarPallet: RequestHandler = async (req, res) => {

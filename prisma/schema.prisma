@@ -48,6 +48,7 @@ model Lote {
   idCerveza      Int      @map("id_cerveza")
   fechaProducida DateTime @map("fecha_producida") @db.Date
   codigoLote     String   @unique @map("codigo_lote") @db.VarChar(50)
+  fotos          String?  @db.LongText
 
   // Relaciones
   tipoCerveza TipoCerveza @relation(fields: [idCerveza], references: [idCerveza])

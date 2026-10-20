@@ -33,12 +33,13 @@ test('perfil autenticado y separación de inventarios por ubicación', async () 
     prisma.bodega.findMany = (async (args: any) => { location = args.where.tipo; return [{ idBodega: location === 'PATIO' ? 10 : 20, nombre: location }]; }) as any;
     prisma.palletPosicion.findMany = (async (args: any) => {
       positionsFilter = args.where;
-      return [{ cantidad: 12, posicion: { fila: 'A', columna: '1', nivel: 2, bodega: { nombre: location } }, pallet: { idPallet: 3, estado: 'PATIO', tipoEnvase: { nombreEnvase: 'Barril Euro 30L', activo: true }, lote: { codigoLote: 'L-1', tipoCerveza: { nombreCerveza: 'IPA' } }, fechaIngreso: new Date('2026-01-01'), fechaVencimiento: new Date('2026-12-01') } }];
+      return [{ cantidad: 12, posicion: { fila: 'A', columna: '1', nivel: 2, bodega: { nombre: location } }, pallet: { idPallet: 3, estado: 'PATIO', tipoEnvase: { nombreEnvase: 'Barril Euro 30L', activo: true }, lote: { codigoLote: 'L-1', fechaProducida: new Date('2025-12-30'), tipoCerveza: { nombreCerveza: 'IPA' } }, fechaIngreso: new Date('2026-01-01'), fechaVencimiento: new Date('2026-12-01') } }];
     }) as any;
     for (const [key, type, id] of [['patio', 'PATIO', 10], ['bodega-2', 'CAMARA_FRIO_2', 20]]) {
       res = response(); await getWarehouseInventory({ params: { location: key }, user: { idUsuario: 7 } } as any, res as any);
       assert.equal(location, type); assert.deepEqual(positionsFilter, { posicion: { idBodega: { in: [id] } } });
       assert.equal(res.body.data.rows[0].envase, 'Barril Euro 30L'); assert.equal(res.body.data.rows[0].cantidad, 12);
+      assert.equal(res.body.data.rows[0].fechaEnvasado, '2025-12-30T00:00:00.000Z');
     }
     active = false;
     res = response(); await getWarehouseInventory({ params: { location: 'patio' }, user: { idUsuario: 7 } } as any, res as any); assert.equal(res.code, 403);

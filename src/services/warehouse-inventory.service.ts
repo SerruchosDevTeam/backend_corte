@@ -16,7 +16,8 @@ export async function getWarehouseInventory(actorId: number, tipo: 'PATIO' | 'CA
       envase: pallet.tipoEnvase.nombreEnvase, envaseActivo: pallet.tipoEnvase.activo,
       cantidad, estado: pallet.estado, bodega: posicion.bodega.nombre,
       posicion: `${posicion.fila}${posicion.columna} · Nivel ${posicion.nivel}`,
-      fechaIngreso: pallet.fechaIngreso.toISOString(), vencimiento: pallet.fechaVencimiento.toISOString(),
+      fechaIngreso: pallet.fechaIngreso.toISOString(), fechaEnvasado: pallet.lote.fechaProducida.toISOString(),
+      vencimiento: pallet.fechaVencimiento.toISOString(),
     }))
   };
 }

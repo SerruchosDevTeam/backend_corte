@@ -80,8 +80,21 @@ export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProduc
   }
 
   const fila = ['A', 'B', 'C', 'D'][Number(posicion.row)];
-  const columna = String(Number(posicion.col) + 1);
+  const row = Number(posicion.row);
+  const col = Number(posicion.col);
+  const extraInferior = row === 3 && (col === 2 || (col === 1 && nombreEnvase === 'lata'));
+  const esZonaValida = row >= 0 && row < 4 && (
+    col === 3 ||
+    extraInferior ||
+    (row < 3 && nombreEnvase === 'lata' && col >= 0 && col <= 2) ||
+    (row < 3 && nombreEnvase !== 'lata' && col >= 4 && col <= 5)
+  );
+  if (!fila || !esZonaValida) throw new ServiceError('El envase no corresponde a esa zona.', 400);
+  const columna = String(col + 1);
   const nivel = Number(posicion.nivel ?? 1);
+  if (nombreEnvase === 'lata' && nivel !== 1) {
+    throw new ServiceError('Las latas solo pueden ocupar el primer nivel.', 400);
+  }
   const bodegaPrincipal = await prisma.bodega.findFirst({
     where: { tipo: 'CAMARA_FRIO_1' },
     select: { idBodega: true },

@@ -22,6 +22,7 @@ RUN pnpm exec prisma generate
 # Copiar código fuente y configuración de TypeScript
 COPY tsconfig.json ./
 COPY src ./src
+COPY scripts ./scripts
 
 # Compilar TypeScript a dist/
 RUN pnpm run build
@@ -44,9 +45,10 @@ COPY --from=builder /app/package.json ./
 COPY --from=builder /app/pnpm-lock.yaml ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/scripts ./scripts
 COPY --from=builder /app/dist ./dist
 
 EXPOSE 3001
 
 # Sincroniza el schema de la BD y levanta el servidor Express
-CMD ["sh", "-c", "pnpm exec prisma db push && pnpm run start"]
+CMD ["sh", "-c", "pnpm exec prisma db push && pnpm run db:migrate-camera-zones && pnpm run start"]

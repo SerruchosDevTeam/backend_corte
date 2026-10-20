@@ -38,7 +38,7 @@ async function main() {
   console.log('🏭 Creando bodegas...');
 
   const bodega1 = await prisma.bodega.create({
-    data: { nombre: 'Bodega 1', tipo: TipoBodega.CAMARA_FRIO_1, capacidad: 45 },
+    data: { nombre: 'Bodega 1', tipo: TipoBodega.CAMARA_FRIO_1, capacidad: 49 },
   });
   const bodega2 = await prisma.bodega.create({
     data: { nombre: 'Bodega 2', tipo: TipoBodega.CAMARA_FRIO_2, capacidad: 6 },
@@ -76,11 +76,27 @@ async function main() {
     }
   }
 
-  // Zona Barriles: A-C × 4-6, 4 niveles
+  // Zona Extra mixta: A-C en la antigua columna 4 y D4, con 4 niveles.
+  const extraNiveles: Record<string, number> = {
+    'A-4': 4, 'B-4': 3, 'C-4': 2, 'D-4': 4,
+  };
+  for (const [key, maxNivel] of Object.entries(extraNiveles)) {
+    const [fila, col] = key.split('-');
+    for (let nivel = 1; nivel <= maxNivel; nivel++) {
+      await crearPosicion(fila, col, nivel);
+    }
+  }
+
+  // Zona Extra original bajo latas: D2 solo para latas y D3 para ambos envases.
+  await crearPosicion('D', '2', 1);
+  await crearPosicion('D', '3', 1);
+  await crearPosicion('D', '3', 2);
+
+  // Zona Barriles: A-C × 5-6, 4 niveles
   const barrilNiveles: Record<string, number> = {
-    'A-4': 4, 'A-5': 4, 'A-6': 4,
-    'B-4': 3, 'B-5': 4, 'B-6': 4,
-    'C-4': 2, 'C-5': 4, 'C-6': 4,
+    'A-5': 4, 'A-6': 4,
+    'B-5': 4, 'B-6': 4,
+    'C-5': 4, 'C-6': 4,
   };
 
   for (const [key, maxNivel] of Object.entries(barrilNiveles)) {
@@ -89,11 +105,6 @@ async function main() {
       await crearPosicion(fila, col, nivel);
     }
   }
-
-  // Zona Extra: D2 (1 nivel, solo latas), D3 (2 niveles)
-  await crearPosicion('D', '2', 1);
-  await crearPosicion('D', '3', 1);
-  await crearPosicion('D', '3', 2);
 
   const totalPosiciones = Object.keys(posiciones).length;
   console.log(`   ${totalPosiciones} posiciones creadas`);
@@ -258,7 +269,7 @@ async function main() {
   }
 
   const palletsSeed: PalletSeedData[] = [
-    // ── Barriles (columnas 4-6 → Prisma columnas "4","5","6") ──
+    // ── Zona Extra (incluye posiciones que antes iniciaban la zona de barriles) ──
     { loteId: lote001.idLote, envaseId: barrilEuro.idEnvase, cantidad: 48, estado: EstadoPallet.EN_CAMARA, fila: 'A', columna: '4', nivel: 1, horasVencimiento: 90 * 24 },
     { loteId: lote002.idLote, envaseId: barrilEuro.idEnvase, cantidad: 48, estado: EstadoPallet.EN_CAMARA, fila: 'A', columna: '5', nivel: 1, horasVencimiento: 90 * 24 },
     { loteId: lote003.idLote, envaseId: barrilSlim.idEnvase, cantidad: 48, estado: EstadoPallet.EN_CAMARA, fila: 'A', columna: '5', nivel: 2, horasVencimiento: 60 * 24 },

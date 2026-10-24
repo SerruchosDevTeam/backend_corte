@@ -30,8 +30,6 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
-// Las fotos de un ingreso de Patio llegan como imágenes codificadas en JSON.
-app.use('/api/warehouses/locations/patio/ingresos', express.json({ limit: '15mb' }));
 app.use(express.json());
 
 // ── Health check ─────────────────────────────────────────────────────────────

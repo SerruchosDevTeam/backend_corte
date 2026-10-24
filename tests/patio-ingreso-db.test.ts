@@ -25,7 +25,7 @@ test('MySQL: cinco pallets de Patio se guardan juntos y la prueba revierte sus e
         const result = await createPatioIngreso(actor.idUsuario, {
           codigoLote, idCerveza: cerveza.idCerveza, envase: 'Barril',
           cantidad: 12, numeroPallets: 5, fechaEnvasado: new Date().toISOString(),
-          notaCalidad: 'Prueba reversible', fotos: ['data:image/png;base64,aGVsbG8='],
+          notaCalidad: 'Prueba reversible',
         }, client);
         const ids = result.rows.map(row => row.id);
         assert.equal(new Set(ids).size, 5);
@@ -33,7 +33,7 @@ test('MySQL: cinco pallets de Patio se guardan juntos y la prueba revierte sus e
         assert.ok(result.rows.every(row => row.lote === codigoLote && row.cantidad === 12 && row.estado === 'PATIO'));
         const lote = await tx.lote.findUnique({ where: { codigoLote } });
         assert.ok(lote);
-        assert.deepEqual(JSON.parse(lote.fotos ?? '[]'), ['data:image/png;base64,aGVsbG8=']);
+        assert.equal('fotos' in lote, false);
         assert.equal(await tx.palletPosicion.count({ where: { idPallet: { in: ids } } }), 5);
         assert.equal(await tx.notaCalidad.count({ where: { idPallet: { in: ids } } }), 5);
         throw rollback;

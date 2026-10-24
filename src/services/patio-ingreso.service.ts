@@ -7,7 +7,7 @@ const normalizar = (value: string) => value.normalize('NFD').replace(/[\u0300-\u
 
 export async function createPatioIngreso(actorId: number, raw: unknown, db: PrismaClient = prisma) {
   const parsed = patioIngresoSchema.safeParse(raw);
-  if (!parsed.success) throw new ServiceError('Revisa los datos del lote, la cantidad y las fotos.', 400);
+  if (!parsed.success) throw new ServiceError('Revisa los datos del lote y las cantidades.', 400);
   const input = parsed.data;
 
   const [cerveza, envases, patio] = await Promise.all([
@@ -30,7 +30,6 @@ export async function createPatioIngreso(actorId: number, raw: unknown, db: Pris
         codigoLote: input.codigoLote,
         idCerveza: cerveza.idCerveza,
         fechaProducida: fechaEnvasado,
-        fotos: input.fotos.length ? JSON.stringify(input.fotos) : null,
       } });
       // Patio no usa posiciones físicas por pallet; una posición lógica compartida
       // mantiene las filas visibles en el inventario existente.
@@ -67,7 +66,6 @@ export async function createPatioIngreso(actorId: number, raw: unknown, db: Pris
     }, { timeout: 20000 });
   } catch (error) {
     if (prismaErrorCode(error) === 'P2002') throw new ServiceError('Ya existe un lote con ese ID.', 409);
-    if (prismaErrorCode(error) === 'P2022') throw new ServiceError('La base de datos necesita sincronizarse para guardar fotos del lote.', 503);
     throw error;
   }
 }

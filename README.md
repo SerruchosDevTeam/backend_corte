@@ -108,3 +108,30 @@ Pruebas: `node --import tsx --test tests/*.test.ts`.
 `POST /api/pallets/:id/despacho` recibe `{ destino, cantidad? }`. La cantidad debe ser un número entero positivo que no supere el saldo vigente; omitirla conserva el despacho completo. La respuesta incluye `data.guardado`, `data.cantidadDespachada` y `data.saldo`. Un parcial actualiza ambas cantidades y conserva el pallet en cámara; una salida completa conserva la transición a `EN_CAMION` y libera la posición. Cantidades inválidas devuelven 400 y conflictos concurrentes devuelven 409 sin confirmar cambios. El despacho múltiple sigue enviando pallets completos.
 
 La grilla de cámara entrega `fechaIngreso` del pallet junto con `fechaVencimiento`, para ordenar la salida por vencimiento, ingreso e ID numérico.
+
+## HU-04 — Ingreso masivo a Patio
+
+`POST /api/warehouses/locations/patio/ingresos` requiere una sesión activa.
+Registra un lote nuevo y entre 1 y 999 pallets, con la misma cerveza, envase y
+cantidad por pallet (1–60). El lote, los pallets, su ubicación en Patio y las
+notas de calidad se guardan en una única transacción. Un lote duplicado devuelve
+409; los datos inválidos devuelven 400. La respuesta contiene una fila por pallet.
+
+Las imágenes son una vista previa temporal en el frontend: no se envían ni se
+persisten. El contrato rechaza el campo `fotos`.
+
+### Actualizar una instalación existente
+
+1. Desplegar el backend de HU-04 y regenerar Prisma (`npm run db:generate`).
+2. Desplegar el frontend complementario, que envía solamente los datos.
+3. Solo si se probó la versión anterior con fotos persistidas, ejecutar
+   `npm run db:remove-lote-fotos` contra la base correspondiente. El script elimina
+   únicamente la columna `lote.fotos` y su contenido, conservando lotes y pallets;
+   si no existe, no modifica nada. No se requiere añadir columnas para HU-04.
+
+No usar reset ni seed para actualizar datos existentes.
+
+Verificación: `npm test`, `npm run build` y
+`RUN_DB_TESTS=1 node --import tsx --test tests/patio-ingreso-db.test.ts`.
+La prueba MySQL revierte sus escrituras; requiere una base configurada con Patio,
+una cerveza, un envase Barril y un usuario activo.

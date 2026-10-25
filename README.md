@@ -108,3 +108,24 @@ Pruebas: `node --import tsx --test tests/*.test.ts`.
 `POST /api/pallets/:id/despacho` recibe `{ destino, cantidad? }`. La cantidad debe ser un número entero positivo que no supere el saldo vigente; omitirla conserva el despacho completo. La respuesta incluye `data.guardado`, `data.cantidadDespachada` y `data.saldo`. Un parcial actualiza ambas cantidades y conserva el pallet en cámara; una salida completa conserva la transición a `EN_CAMION` y libera la posición. Cantidades inválidas devuelven 400 y conflictos concurrentes devuelven 409 sin confirmar cambios. El despacho múltiple sigue enviando pallets completos.
 
 La grilla de cámara entrega `fechaIngreso` del pallet junto con `fechaVencimiento`, para ordenar la salida por vencimiento, ingreso e ID numérico.
+
+### HU-07 — Inventario completo
+
+`GET /api/warehouses/inventory` requiere un JWT y una cuenta activa. Reúne los
+pallets con posición actual en bodegas de tipo `CAMARA_FRIO_1`, `PATIO` y
+`CAMARA_FRIO_2`, sin asumir IDs fijos. Los despachos sin posición actual siguen
+consultándose en el historial de movimientos.
+
+La respuesta estándar contiene `data.warehouses` (ID, nombre y tipo de las bodegas
+configuradas) y `data.rows`. Cada fila incluye ID de pallet, lote, cerveza, nombre
+completo y estado del envase, saldo en ubicación, estado del pallet, ID/nombre/tipo
+de bodega, posición, `fechaEnvasado`, `fechaIngreso` y `vencimiento`. Las tres fechas
+se envían como `YYYY-MM-DD`, respetando las columnas DATE de MySQL.
+
+El frontend combina los filtros sobre esta lista. El endpoint no modifica
+existencias, no crea ubicaciones y no cambia los contratos de inventarios por
+ubicación ni la grilla de cámara. No requiere migraciones ni ejecutar el seed.
+
+El PR del backend debe integrarse antes del frontend de HU-07. El PO revisa e
+integra los cambios a `main`; la definición y ejecución posterior de casos de
+prueba corresponde al QA del equipo.

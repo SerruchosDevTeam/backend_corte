@@ -3,13 +3,21 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 import { changeUser, protectLastChief, UserChangeError } from './user-state.service';
-import type { CreateUsuarioInput, UpdateUsuarioInput } from '../schemas/usuarios.schema';
+import { normalizarRut, type CreateUsuarioInput, type UpdateUsuarioInput } from '../schemas/usuarios.schema';
 
 const select = {
   idUsuario: true, rut: true, nombre: true, apellidoPaterno: true,
   apellidoMaterno: true, correo: true, telefono: true, estado: true,
   tipoUsuario: { select: { nombreTipo: true } },
 } satisfies Prisma.UsuarioSelect;
+
+// La comparación debe aplicar la misma normalización que el formulario, incluso a RUT antiguos.
+async function rutRegistrado(tx: Prisma.TransactionClient, rut: string, excluirId?: number) {
+  const usuarios = await tx.usuario.findMany({
+    where: excluirId === undefined ? undefined : { idUsuario: { not: excluirId } }, select: { rut: true },
+  });
+  return usuarios.some(user => user.rut !== null && normalizarRut(user.rut) === rut);
+}
 
 function serialize(user: Prisma.UsuarioGetPayload<{ select: typeof select }>) {
   return {
@@ -28,19 +36,18 @@ export async function listUsuarios() {
 
 export async function createUsuario(data: CreateUsuarioInput) {
   const nombreTipo = data.id_tipo_usuario === 'Jefe de plata' ? 'Jefe de planta' : data.id_tipo_usuario;
-  const tipo = await prisma.tipoUsuario.findFirst({ where: { nombreTipo } });
-  if (!tipo) throw new ServiceError('El tipo de usuario no está configurado en la base de datos.', 400);
-  const existing = await prisma.usuario.findMany({ select: { rut: true } });
-  if (existing.some(user => user.rut?.replace(/[.\-]/g, '').toUpperCase() === data.rut)) {
-    throw new ServiceError('Ya existe un usuario con ese RUT.', 409);
-  }
   const contrasena = await bcrypt.hash(data.rut.replace(/\D/g, '').slice(-5), 12);
-  const user = await prisma.usuario.create({
-    data: {
-      rut: data.rut, nombre: data.nombre, apellidoPaterno: data.apellido, apellidoMaterno: data.apellido_materno || null,
-      correo: data.correo, telefono: data.telefono || null,
-      idTipoUsuario: tipo.idTipoUsuario, contrasena,
-    }, select,
+  const user = await changeUser(async tx => {
+    const tipo = await tx.tipoUsuario.findFirst({ where: { nombreTipo } });
+    if (!tipo) throw new ServiceError('El tipo de usuario no está configurado en la base de datos.', 400);
+    if (await rutRegistrado(tx, data.rut)) throw new ServiceError('Ya existe un usuario con ese RUT.', 409);
+    return tx.usuario.create({
+      data: {
+        rut: data.rut, nombre: data.nombre, apellidoPaterno: data.apellido, apellidoMaterno: data.apellido_materno || null,
+        correo: data.correo, telefono: data.telefono || null,
+        idTipoUsuario: tipo.idTipoUsuario, contrasena,
+      }, select,
+    });
   });
   return serialize(user);
 }
@@ -65,8 +72,7 @@ export async function updateUsuario(id: number, actorId: number, data: UpdateUsu
     }
     const tipo = await tx.tipoUsuario.findFirst({ where: { nombreTipo } });
     if (!tipo) throw new UserChangeError('El tipo de usuario no está configurado en la base de datos.', 400);
-    const others = await tx.usuario.findMany({ where: { idUsuario: { not: id } }, select: { rut: true } });
-    if (others.some(user => user.rut?.replace(/[.\-]/g, '').toUpperCase() === data.rut)) {
+    if (await rutRegistrado(tx, data.rut, id)) {
       throw new UserChangeError('Ya existe un usuario con ese RUT.');
     }
     return tx.usuario.update({

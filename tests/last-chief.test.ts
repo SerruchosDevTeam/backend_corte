@@ -13,10 +13,16 @@ test('último jefe: desactivación y cambio de cargo protegidos', async () => {
   const tx = {
     usuario: {
       findUnique: async () => chief,
-      findMany: async (query: any) => query.where.estado ? Array.from({ length: count }, () => ({ tipoUsuario: { nombreTipo: 'Jefe de Planta' } })) : [],
+      findMany: async () => [],
       update: async ({ data }: any) => { writes++; return { ...chief, ...data }; },
     },
-    tipoUsuario: { findFirst: async () => ({ idTipoUsuario: 3 }) },
+    tipoUsuario: {
+      findFirst: async () => ({ idTipoUsuario: 3 }),
+      findMany: async ({ select }: any) => {
+        assert.equal(select.nombreTipo, true); assert.equal(select._count.select.usuarios.where.estado, true);
+        return [{ nombreTipo: 'Jefe de Planta', _count: { usuarios: 1 } }, { nombreTipo: '  JEFE DE PLANTA  ', _count: { usuarios: Math.max(0, count - 1) } }, { nombreTipo: 'Ayudante', _count: { usuarios: 100 } }];
+      },
+    },
   };
   const call = async (method: string, path: string, body: unknown, actor = 2) => {
     const handler = (router as any).stack.find((layer: any) => layer.route?.path === path && layer.route.methods[method]).route.stack[0].handle;

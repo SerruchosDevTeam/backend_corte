@@ -4,7 +4,8 @@ import { getWarehouseInventory } from '../controllers/warehouse-inventory.contro
 import { getWarehouseGrid, getMainWarehouseGrid } from '../controllers/warehouse.controller';
 
 const router = Router();
-router.get('/locations/:location/inventory', requireAuth, getWarehouseInventory);
+router.use(requireAuth);
+router.get('/locations/:location/inventory', getWarehouseInventory);
 router.get('/main/grid', getMainWarehouseGrid);
 router.get('/:id/grid', getWarehouseGrid);
 export default router;

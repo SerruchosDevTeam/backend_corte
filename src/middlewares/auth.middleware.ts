@@ -15,6 +15,7 @@ declare global {
     namespace Express {
         interface Request {
             user?: TokenPayload;
+            actor?: { estado: boolean; tipoUsuario: { nombreTipo: string } };
         }
     }
 }
@@ -41,13 +42,14 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     try {
         const user = await prisma.usuario.findUnique({
             where: { idUsuario: decoded.idUsuario },
-            select: { estado: true },
+            select: { estado: true, tipoUsuario: { select: { nombreTipo: true } } },
         });
         if (!user?.estado) {
             sendError(res, 'Tu cuenta está inactiva. Contacta al Jefe de planta.', 403);
             return;
         }
         req.user = decoded;
+        req.actor = user;
         next();
     } catch {
         sendError(res, 'No se pudo validar el estado de la cuenta.', 500);

@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { isPlantChief } from './user-state.service';
+import { canManagePallets } from './pallet-permissions.service';
 import { mapEnvaseToFrontend } from '../lib/mappers';
 
 export class PalletOperationError extends Error {
@@ -18,9 +18,9 @@ export async function palletOperation(actorId: number, operation:
   return client.$transaction(async tx => {
     const actor = await tx.usuario.findUnique({ where: { idUsuario: actorId }, include: { tipoUsuario: true } });
     if (!actor?.estado) throw new PalletOperationError('La cuenta no está activa.', 403);
-    if (operation.kind === 'move' && operation.moves.length && !isPlantChief(actor.tipoUsuario.nombreTipo)) {
-      // Los usuarios activos pueden registrar notas, pero solo el jefe reorganiza.
-      if (!operation.nota || operation.expected) throw new PalletOperationError('Solo el jefe de planta puede reorganizar la cámara.', 403);
+    if (operation.kind === 'move' && operation.moves.length && !canManagePallets(actor.tipoUsuario.nombreTipo)) {
+      // Los usuarios activos pueden registrar notas, pero solo Jefe de planta y Calidad reorganizan.
+      if (!operation.nota || operation.expected) throw new PalletOperationError('Solo Jefe de planta y Calidad pueden reorganizar la cámara.', 403);
     }
     const warehouse = await tx.bodega.findFirst({ where: { tipo: 'CAMARA_FRIO_1' } });
     if (!warehouse) throw new PalletOperationError('No se encontró la cámara principal.', 404);
@@ -29,7 +29,10 @@ export async function palletOperation(actorId: number, operation:
       where: { posicion: { idBodega: warehouse.idBodega } },
       include: { posicion: true, pallet: { include: { tipoEnvase: true } } },
     });
-    let items = entries.map(e => ({ id: e.idPallet, posicion: { row: 'ABCD'.indexOf(e.posicion.fila), col: Number(e.posicion.columna) - 1, nivel: e.posicion.nivel }, entry: e }));
+    // Algunos pallets antiguos conservan una relación pallet_posicion aun después
+    // de salir de cámara. No ocupan espacio ni deben desplazar otros niveles.
+    let items = entries.filter(e => e.pallet.estado === 'EN_CAMARA')
+      .map(e => ({ id: e.idPallet, posicion: { row: 'ABCD'.indexOf(e.posicion.fila), col: Number(e.posicion.columna) - 1, nivel: e.posicion.nivel }, entry: e }));
     if (operation.kind === 'move' && operation.expected) {
       if (items.length !== operation.expected.length || operation.expected.some(e => !items.some(p => p.id === e.id && same(p.posicion, e.posicion)))) {
         throw new PalletOperationError('La cámara cambió mientras reorganizabas. Recarga la página y vuelve a intentarlo.');
@@ -73,7 +76,7 @@ export async function palletOperation(actorId: number, operation:
         const item = items.find(p => p.id === move.id);
         if (!item || item.entry.pallet.estado !== 'EN_CAMARA') throw new PalletOperationError('Uno de los pallets ya no está disponible en la cámara.');
         if (same(item.posicion, move.posicion)) continue;
-        if (!isPlantChief(actor.tipoUsuario.nombreTipo)) throw new PalletOperationError('Solo el jefe de planta puede reorganizar la cámara.', 403);
+        if (!canManagePallets(actor.tipoUsuario.nombreTipo)) throw new PalletOperationError('Solo Jefe de planta y Calidad pueden reorganizar la cámara.', 403);
         const { row, col, nivel } = move.posicion;
         const lata = mapEnvaseToFrontend(item.entry.pallet.tipoEnvase.nombreEnvase) === 'Lata';
         const extraInferior = row === 3 && (col === 2 || (col === 1 && lata));
@@ -89,9 +92,13 @@ export async function palletOperation(actorId: number, operation:
         compact(source);
         const stack = items.filter(p => cell(p.posicion, move.posicion));
         const configuredLevels = positions.filter(p => p.fila === 'ABCD'[row] && p.columna === String(col + 1)).length;
-        if (!configuredLevels || stack.length >= configuredLevels || (lata && stack.length > 0) || stack.some(p => mapEnvaseToFrontend(p.entry.pallet.tipoEnvase.nombreEnvase) === 'Lata') || nivel > stack.length + 1) {
-          throw new PalletOperationError('La posición está llena o no permite ese apilado.', 400);
+        const target = `${'ABCD'[row]}${col + 1}`;
+        if (!configuredLevels) throw new PalletOperationError(`La posición ${target} no está configurada en la cámara.`, 400);
+        if (stack.length >= configuredLevels) throw new PalletOperationError(`La posición ${target} está llena (${stack.length}/${configuredLevels} niveles).`, 400);
+        if ((lata && stack.length > 0) || stack.some(p => mapEnvaseToFrontend(p.entry.pallet.tipoEnvase.nombreEnvase) === 'Lata')) {
+          throw new PalletOperationError(`La posición ${target} no permite apilar ese envase.`, 400);
         }
+        if (nivel > stack.length + 1) throw new PalletOperationError(`El nivel ${nivel} no está disponible en la posición ${target}.`, 400);
         stack.filter(p => p.posicion.nivel >= nivel).forEach(p => { p.posicion = { ...p.posicion, nivel: p.posicion.nivel + 1 }; });
         item.posicion = { ...move.posicion }; items.push(item);
       }

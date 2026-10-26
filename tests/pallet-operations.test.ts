@@ -6,10 +6,17 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../src/lib/prisma';
 import { despacharPallet } from '../src/controllers/pallet-operations.controller';
 
-function database() {
+function database(withStalePallets = false) {
   const positions = [3, 4, 5].flatMap(col => [1, 2, 3, 4].map(nivel => ({ idPosicion: col * 10 + nivel, fila: 'A', columna: String(col + 1), nivel, idBodega: 1 })));
   const make = (id: number, pos: number) => ({ idPallet: id, idPosicion: pos, cantidad: 10, pallet: { cantidadProductos: 10, estado: 'EN_CAMARA', tipoEnvase: { nombreEnvase: 'Barril Euro' } }, posicion: positions.find(p => p.idPosicion === pos)! });
-  let state = { entries: [make(1, 31), make(2, 32), make(3, 41)], movements: [] as any[], status: 'EN_CAMARA' };
+  const staleEntries = withStalePallets
+    ? [1, 2, 3, 4].map(nivel => {
+        const entry = make(90 + nivel, 50 + nivel);
+        entry.pallet.estado = 'EN_CAMION';
+        return entry;
+      })
+    : [];
+  let state = { entries: [make(1, 31), make(2, 32), make(3, 41), ...staleEntries], movements: [] as any[], status: 'EN_CAMARA' };
   let active = true; let role = 'Jefe de planta'; let revision = 0; let failMovement = false;
   const db = { $transaction: async (callback: any, options: any) => {
     assert.equal(options.isolationLevel, 'Serializable');
@@ -133,13 +140,25 @@ test('reorganización conserva movimientos repetidos, compacta e inserta niveles
   assert.equal(mock.state().entries.find(p => p.idPallet === 2)!.idPosicion, 31);
   assert.equal(mock.state().entries.find(p => p.idPallet === 3)!.idPosicion, 41);
 });
+test('reorganización ignora posiciones antiguas de pallets que ya salieron de cámara', async () => {
+  const mock = database(true);
+  const staleBefore = mock.state().entries.filter(p => p.pallet.estado === 'EN_CAMION').map(p => [p.idPallet, p.idPosicion]);
+  await palletOperation(5, {
+    kind: 'move',
+    moves: [{ id: 1, posicion: loc(5) }],
+    expected: [{ id: 1, posicion: loc(3) }, { id: 2, posicion: loc(3, 2) }, { id: 3, posicion: loc(4) }],
+  }, mock.db);
+  assert.equal(mock.state().entries.find(p => p.idPallet === 1)!.idPosicion, 51);
+  assert.deepEqual(mock.state().entries.filter(p => p.pallet.estado === 'EN_CAMION').map(p => [p.idPallet, p.idPosicion]), staleBefore);
+  assert.equal(mock.state().movements.length, 2);
+});
 test('reorganización inválida revierte todo; cambios concurrentes y permisos se rechazan', async () => {
   const mock = database(); const before = structuredClone(mock.state());
   await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4) }, { id: 2, posicion: loc(0) }] }, mock.db), /zona/);
   assert.deepEqual(mock.state(), before);
   await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4) }], expected: [] }, mock.db), /cambió/);
   mock.actor(true, 'Ayudante');
-  await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4) }] }, mock.db), /Solo el jefe/);
+  await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4) }] }, mock.db), /Solo Jefe de planta y Calidad/);
   mock.actor(false, 'Jefe de planta');
   await assert.rejects(palletOperation(5, { kind: 'dispatch', id: 1, destino: 'Cliente' }, mock.db), /no está activa/);
   assert.deepEqual(mock.state(), before);

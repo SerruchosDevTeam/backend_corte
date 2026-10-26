@@ -40,6 +40,7 @@ test('perfil autenticado y separación de inventarios por ubicación', async () 
       assert.equal(location, type); assert.deepEqual(positionsFilter, { posicion: { idBodega: { in: [id] } } });
       assert.equal(res.body.data.rows[0].envase, 'Barril Euro 30L'); assert.equal(res.body.data.rows[0].cantidad, 12);
       assert.equal(res.body.data.rows[0].fechaEnvasado, '2025-12-30T00:00:00.000Z');
+      assert.equal(res.body.data.rows[0].cerveza, 'IPA');
     }
     active = false;
     res = response(); await getWarehouseInventory({ params: { location: 'patio' }, user: { idUsuario: 7 } } as any, res as any); assert.equal(res.code, 403);

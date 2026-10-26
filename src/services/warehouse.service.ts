@@ -70,6 +70,7 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
       posicion: {
         idBodega: warehouseId,
       },
+      ...(bodega.tipo === 'CAMARA_FRIO_1' ? { pallet: { estado: 'EN_CAMARA' as const } } : {}),
     },
     include: {
       pallet: {

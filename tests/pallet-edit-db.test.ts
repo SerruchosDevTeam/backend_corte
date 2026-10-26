@@ -1,0 +1,85 @@
+import 'dotenv/config';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { prisma } from '../src/lib/prisma';
+import { getPalletEdit, editPallet } from '../src/services/pallet-edit.service';
+
+test('HU-12 MySQL: edición individual y masiva, concurrencia y reglas de cámara; rollback total',
+  { skip: process.env.RUN_DB_TESTS !== '1' }, async () => {
+    const rollback = new Error('ROLLBACK_HU12');
+    let id: number | undefined;
+    try {
+      await assert.rejects(prisma.$transaction(async tx => {
+        const actor = await tx.usuario.findFirst({ where: { estado: true, tipoUsuario: { nombreTipo: 'Jefe de planta' } } });
+        const cervezas = await tx.tipoCerveza.findMany({ where: { activo: true } });
+        const envases = await tx.tipoEnvase.findMany({ where: { activo: true } });
+        const barril = envases.find(e => e.nombreEnvase.toLowerCase().includes('barril'))!;
+        const lata = envases.find(e => e.nombreEnvase.toLowerCase().includes('lata'))!;
+        const patio = await tx.posicion.findFirst({ where: { bodega: { tipo: 'PATIO' } } });
+        assert.ok(actor && cervezas.length >= 2 && barril && lata && patio);
+        const lote = await tx.lote.create({ data: { codigoLote: `QA-HU12-${Date.now()}`, idCerveza: cervezas[0].idCerveza, fechaProducida: new Date('2026-01-01') } });
+        const data = { idLote: lote.idLote, idEnvase: barril.idEnvase, cantidadProductos: 20, estado: 'PATIO' as const,
+          fechaCreacion: new Date('2026-01-02'), fechaIngreso: new Date('2026-01-02'), fechaVencimiento: new Date('2026-06-01') };
+        const first = await tx.pallet.create({ data });
+        const sibling = await tx.pallet.create({ data });
+        id = first.idPallet;
+        await tx.palletPosicion.createMany({ data: [first, sibling].map(p => ({ idPallet: p.idPallet, idPosicion: patio.idPosicion, cantidad: 20, fechaIngreso: data.fechaIngreso })) });
+        const client = { $transaction: (fn: any) => fn(tx) } as any;
+        const original = await getPalletEdit(actor.idUsuario, id, client);
+        const changes = { revision: original.pallet.revision, revisionLote: original.lote.revision, alcance: 'pallet' as const,
+          idCerveza: lote.idCerveza, idEnvase: lata.idEnvase,
+          cantidad: 12, fechaIngreso: '2026-01-04', fechaVencimiento: '2026-07-01', nota: 'Control HU12' };
+        await editPallet(actor.idUsuario, id, changes, client);
+        const saved = await getPalletEdit(actor.idUsuario, id, client);
+        assert.equal(saved.pallet.cantidad, 12);
+        assert.equal(saved.pallet.idCerveza, lote.idCerveza);
+        assert.equal(saved.pallet.fechaEnvasado, '2026-01-01');
+        assert.equal(saved.pallet.idEnvase, lata.idEnvase);
+        assert.equal(saved.pallet.lote, lote.codigoLote);
+        assert.equal(saved.pallet.estado, 'PATIO');
+        assert.equal((await tx.palletPosicion.findUnique({ where: { idPallet: id } }))!.cantidad, 12);
+        assert.deepEqual(await tx.pallet.findUnique({ where: { idPallet: sibling.idPallet } }), sibling);
+        assert.deepEqual(await tx.lote.findUnique({ where: { idLote: lote.idLote } }), lote);
+        assert.equal(await tx.notaCalidad.count({ where: { idPallet: id } }), 1);
+        await assert.rejects(editPallet(actor.idUsuario, id, changes, client), (e: any) => e.status === 409);
+        assert.equal(await tx.notaCalidad.count({ where: { idPallet: id } }), 1);
+        await assert.rejects(editPallet(actor.idUsuario, id, { ...changes, revision: saved.pallet.revision, idCerveza: cervezas[1].idCerveza }, client),
+          (e: any) => e.status === 400 && /lote/.test(e.message));
+        const beerEdit = { ...changes, alcance: 'lote' as const, revision: saved.pallet.revision,
+          revisionLote: saved.lote.revision, idCerveza: cervezas[1].idCerveza, nota: '' };
+        await editPallet(actor.idUsuario, id, beerEdit, client);
+        assert.equal((await tx.lote.findUnique({ where: { idLote: lote.idLote } }))!.idCerveza, cervezas[1].idCerveza);
+        assert.equal((await getPalletEdit(actor.idUsuario, id, client)).pallet.idCerveza, cervezas[1].idCerveza);
+        assert.equal((await getPalletEdit(actor.idUsuario, sibling.idPallet, client)).pallet.idCerveza, cervezas[1].idCerveza);
+        assert.equal((await tx.pallet.findUnique({ where: { idPallet: sibling.idPallet } }))!.cantidadProductos, 12);
+        assert.equal((await tx.palletPosicion.findUnique({ where: { idPallet: sibling.idPallet } }))!.cantidad, 12);
+        await assert.rejects(editPallet(actor.idUsuario, id, beerEdit, client), (e: any) => e.status === 409);
+        const snapshot = await getPalletEdit(actor.idUsuario, id, client);
+        await tx.pallet.update({ where: { idPallet: sibling.idPallet }, data: { cantidadProductos: 13 } });
+        await assert.rejects(editPallet(actor.idUsuario, id, { ...beerEdit, revision: snapshot.pallet.revision,
+          revisionLote: snapshot.lote.revision }, client), (e: any) => e.status === 409);
+        await tx.pallet.update({ where: { idPallet: sibling.idPallet }, data: { cantidadProductos: 12 } });
+        // Una lata en zona exclusiva de barriles debe rechazarse sin escrituras.
+        const barrelPosition = await tx.posicion.findFirst({ where: { bodega: { tipo: 'CAMARA_FRIO_1' }, fila: 'A', columna: '5', nivel: 1 } });
+        assert.ok(barrelPosition);
+        await tx.pallet.update({ where: { idPallet: id }, data: { estado: 'EN_CAMARA', idEnvase: barril.idEnvase } });
+        await tx.palletPosicion.update({ where: { idPallet: id }, data: { idPosicion: barrelPosition.idPosicion } });
+        const inCamera = await getPalletEdit(actor.idUsuario, id, client);
+        await assert.rejects(editPallet(actor.idUsuario, id, { ...beerEdit, alcance: 'pallet', revision: inCamera.pallet.revision }, client), (e: any) => e.status === 400 && /posición/.test(e.message));
+        assert.equal((await tx.pallet.findUnique({ where: { idPallet: id } }))!.idEnvase, barril.idEnvase);
+        await editPallet(actor.idUsuario, id, { ...beerEdit, alcance: 'pallet', revision: inCamera.pallet.revision, idEnvase: barril.idEnvase, cantidad: 11 }, client);
+        assert.equal((await getPalletEdit(actor.idUsuario, id, client)).pallet.cantidad, 11);
+        // Bodega 2 utiliza la misma edición sin alterar el estado ni la ubicación.
+        const bodega2 = await tx.bodega.create({ data: { nombre: 'QA HU12', tipo: 'CAMARA_FRIO_2', capacidad: 1 } });
+        const pos2 = await tx.posicion.create({ data: { idBodega: bodega2.idBodega, fila: 'A', columna: '1', nivel: 1 } });
+        await tx.palletPosicion.update({ where: { idPallet: id }, data: { idPosicion: pos2.idPosicion } });
+        const inBodega = await getPalletEdit(actor.idUsuario, id, client);
+        await editPallet(actor.idUsuario, id, { ...beerEdit, alcance: 'pallet', revision: inBodega.pallet.revision, cantidad: 8 }, client);
+        assert.equal((await getPalletEdit(actor.idUsuario, id, client)).pallet.cantidad, 8);
+        assert.equal((await tx.palletPosicion.findUnique({ where: { idPallet: id } }))!.idPosicion, pos2.idPosicion);
+        throw rollback;
+      }, { timeout: 20000 }), e => e === rollback);
+      assert.ok(id);
+      assert.equal(await prisma.pallet.findUnique({ where: { idPallet: id } }), null);
+    } finally { await prisma.$disconnect(); }
+  });

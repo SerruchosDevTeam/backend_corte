@@ -135,3 +135,49 @@ Verificación: `npm test`, `npm run build` y
 `RUN_DB_TESTS=1 node --import tsx --test tests/patio-ingreso-db.test.ts`.
 La prueba MySQL revierte sus escrituras; requiere una base configurada con Patio,
 una cerveza, un envase Barril y un usuario activo.
+
+## HU-12 — Edición por pallet y reorganización
+
+- `GET /api/pallets/permisos`: consulta permisos actuales de la cuenta activa.
+- `GET /api/pallets/:id/edicion`: devuelve datos, catálogos, número de pallets del lote y revisiones del pallet y del lote.
+- `PUT /api/pallets/:id/datos`: recibe `alcance` (`pallet` o `lote`) y actualiza
+  cerveza, envase, cantidad (1–60), ingreso, vencimiento y una nota opcional.
+  Requiere las revisiones recibidas al abrir.
+
+Jefe de planta y Calidad pueden editar y reorganizar. Los IDs, el lote asociado,
+el envasado, el estado y la posición no se reciben como campos editables.
+La cerveza y fecha de envasado siguen siendo atributos compartidos del lote.
+Con alcance `pallet`, solo se editan envase, cantidad, ingreso, vencimiento y nota
+del pallet seleccionado; la cerveza se conserva. Con alcance `lote`, los valores
+del formulario se aplican a **todos los pallets del lote**, incluida la cerveza.
+Este alcance exige que todos estén disponibles en Cámara, Patio o Bodega 2; se
+verifican las revisiones y las reglas de envase de cada posición antes de guardar.
+La cantidad y el ingreso se sincronizan con `pallet_posicion` en la misma
+transacción; una nota se añade en `nota_calidad` por cada pallet afectado. Los movimientos de cámara
+siguen usando `POST /api/pallets/reorganizar`, con validación de ocupación,
+apilamiento, permisos y cambios concurrentes. Las fotos continúan sin persistencia.
+
+### Retirar columnas individuales de una instalación existente
+
+Con `DATABASE_URL` apuntando a la base correcta, antes de iniciar esta versión:
+
+```sh
+npm run db:remove-pallet-edit-overrides
+npm run db:generate
+npm run build
+```
+
+El primer comando es idempotente. Comprueba que los valores individuales coincidan
+con los del lote y, si encuentra diferencias, se detiene sin borrar datos. Después
+retira la relación y las columnas `id_cerveza_individual` y
+`fecha_envasado_individual`. No elimina pallets ni lotes.
+
+Una revisión distinta devuelve 409 y exige volver a abrir el formulario. Los
+campos inválidos o un envase incompatible con la posición devuelven 400. Si falla
+cualquier escritura, la transacción completa se revierte.
+
+Verificación MySQL (datos temporales revertidos al finalizar):
+
+```sh
+RUN_DB_TESTS=1 node --import tsx --test tests/pallet-edit-db.test.ts tests/pallet-operations-db.test.ts
+```

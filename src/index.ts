@@ -115,6 +115,9 @@ app.listen(PORT, () => {
   Pallets
     GET    /api/pallets/lista                             Listar ingresos
     POST   /api/pallets                                   Registrar un ingreso
+    GET    /api/pallets/permisos                          Permisos de edición y reorganización
+    GET    /api/pallets/:id/edicion                       Datos y catálogos para editar
+    PUT    /api/pallets/:id/datos                         Guardar edición individual
     POST   /api/pallets/reorganizar                       Reorganizar pallets
     POST   /api/pallets/despachar-varios                  Despachar varios pallets
     POST   /api/pallets/:id/despacho                      Despachar un pallet

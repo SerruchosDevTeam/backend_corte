@@ -112,10 +112,13 @@ La grilla de cámara entrega `fechaIngreso` del pallet junto con `fechaVencimien
 ## HU-04 — Ingreso masivo a Patio
 
 `POST /api/warehouses/locations/patio/ingresos` requiere una sesión activa.
-Registra un lote nuevo y entre 1 y 999 pallets, con la misma cerveza, envase y
-cantidad por pallet (1–60). El lote, los pallets, su ubicación en Patio y las
-notas de calidad se guardan en una única transacción. Un lote duplicado devuelve
-409; los datos inválidos devuelven 400. La respuesta contiene una fila por pallet.
+Registra entre 1 y 999 pallets en un lote nuevo o existente, con el mismo envase
+y cantidad por pallet (1–60) dentro de cada ingreso. Si el lote ya existe en
+Patio o Cámara, conserva su cerveza y fecha de envasado; los pallets nuevos
+pueden tener otro envase y cantidad. El lote, los nuevos pallets, su ubicación
+en Patio y sus notas se guardan en una única transacción. Otra cerveza para el
+mismo ID devuelve 409; los datos inválidos devuelven 400. La respuesta contiene
+solo las filas de los pallets creados en ese ingreso.
 
 Las imágenes son una vista previa temporal en el frontend: no se envían ni se
 persisten. El contrato rechaza el campo `fotos`.

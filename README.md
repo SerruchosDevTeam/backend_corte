@@ -120,6 +120,16 @@ notas de calidad se guardan en una única transacción. Un lote duplicado devuel
 Las imágenes son una vista previa temporal en el frontend: no se envían ni se
 persisten. El contrato rechaza el campo `fotos`.
 
+`GET /api/warehouses/locations/patio/pallets/:id` devuelve los datos y notas de
+calidad del pallet indicado, ordenadas de la más reciente a la más antigua. Solo
+acepta pallets ubicados en Patio; requiere una sesión activa. Permite consultar
+la nota de cada pallet sin mezclarla con la de otros pallets del mismo lote.
+
+`POST /api/pallets` también permite ingresar otro pallet con un ID de lote ya
+registrado en Cámara o Patio. El pallet nuevo conserva la cerveza y la fecha de
+envasado del lote existente, pero puede tener otro envase y cantidad. Si la
+cerveza elegida no coincide, devuelve 409. No se requieren columnas nuevas.
+
 ### Actualizar una instalación existente
 
 1. Desplegar el backend de HU-04 y regenerar Prisma (`npm run db:generate`).

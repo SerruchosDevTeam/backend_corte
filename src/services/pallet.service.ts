@@ -1,3 +1,4 @@
+import type { PrismaClient } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 
@@ -57,17 +58,21 @@ export async function listIngresos() {
   return ingresosFormateados;
 }
 
-export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProducida, estilo, envase, posicion }: CreatePalletInput) {
+export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProducida, estilo, envase, posicion }: CreatePalletInput, db: PrismaClient = prisma) {
   const cantidad = Number(cantidadCajas);
   const formatoNumerico = typeof cantidadCajas === 'number' || typeof cantidadCajas === 'string' && /^\d+$/.test(cantidadCajas);
   if (!formatoNumerico || !Number.isInteger(cantidad) || cantidad < 1 || cantidad > 60) throw new ServiceError('La cantidad debe ser un entero entre 1 y 60.', 400);
+  const codigoLote = String(codigoLoteNuevo ?? '').trim();
+  if (!codigoLote || codigoLote.length > 50) throw new ServiceError('El ID del lote debe tener entre 1 y 50 caracteres.', 400);
+  const fechaProducidaDate = new Date(fechaProducida);
+  if (Number.isNaN(fechaProducidaDate.getTime())) throw new ServiceError('La fecha de envasado no es válida.', 400);
   const normalizar = (valor: string) => valor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const nombreEstilo = normalizar(String(estilo));
   const nombreEnvase = normalizar(String(envase));
 
-  const cerveza = await prisma.tipoCerveza.findMany({ where: { activo: true } });
+  const cerveza = await db.tipoCerveza.findMany({ where: { activo: true } });
   const cervezaEncontrada = cerveza.find(c => normalizar(c.nombreCerveza) === nombreEstilo);
-  const envases = await prisma.tipoEnvase.findMany({ where: { activo: true } });
+  const envases = await db.tipoEnvase.findMany({ where: { activo: true } });
   const envaseEncontrado = envases.find(e => {
     const nombre = normalizar(e.nombreEnvase);
     return nombreEnvase === 'lata'
@@ -95,12 +100,12 @@ export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProduc
   if (nombreEnvase === 'lata' && nivel !== 1) {
     throw new ServiceError('Las latas solo pueden ocupar el primer nivel.', 400);
   }
-  const bodegaPrincipal = await prisma.bodega.findFirst({
+  const bodegaPrincipal = await db.bodega.findFirst({
     where: { tipo: 'CAMARA_FRIO_1' },
     select: { idBodega: true },
   });
 
-  const posicionEncontrada = bodegaPrincipal ? await prisma.posicion.findFirst({
+  const posicionEncontrada = bodegaPrincipal ? await db.posicion.findFirst({
     where: { idBodega: bodegaPrincipal.idBodega, fila, columna, nivel },
   }) : null;
 
@@ -108,26 +113,27 @@ export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProduc
     throw new ServiceError('La posición seleccionada no existe', 400);
   }
 
-  const fechaProducidaDate = new Date(fechaProducida);
-  const fechaVencimiento = new Date(fechaProducidaDate);
-  fechaVencimiento.setDate(fechaVencimiento.getDate() + cervezaEncontrada.vidaUtil);
-
-  const nuevoPallet = await prisma.$transaction(async (tx) => {
+  const nuevoPallet = await db.$transaction(async (tx) => {
+    const lote = await tx.lote.upsert({
+      where: { codigoLote },
+      update: {},
+      create: { codigoLote, fechaProducida: fechaProducidaDate, idCerveza: cervezaEncontrada.idCerveza },
+    });
+    if (lote.idCerveza !== cervezaEncontrada.idCerveza) {
+      throw new ServiceError('Ese ID de lote ya existe con otro tipo de cerveza. Selecciona la cerveza del lote existente.', 409);
+    }
+    const fechaVencimiento = new Date(lote.fechaProducida);
+    fechaVencimiento.setUTCDate(fechaVencimiento.getUTCDate() + cervezaEncontrada.vidaUtil);
+    const fechaIngreso = new Date();
     const pallet = await tx.pallet.create({
       data: {
-        cantidadProductos: Number(cantidadCajas),
+        idLote: lote.idLote,
+        idEnvase: envaseEncontrado.idEnvase,
+        cantidadProductos: cantidad,
         fechaVencimiento,
-        fechaCreacion: new Date(),
-        fechaIngreso: new Date(),
+        fechaCreacion: fechaIngreso,
+        fechaIngreso,
         estado: 'EN_CAMARA',
-        tipoEnvase: { connect: { idEnvase: envaseEncontrado.idEnvase } },
-        lote: {
-          create: {
-            codigoLote: codigoLoteNuevo,
-            fechaProducida: fechaProducidaDate,
-            tipoCerveza: { connect: { idCerveza: cervezaEncontrada.idCerveza } },
-          },
-        },
       },
     });
 
@@ -135,8 +141,8 @@ export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProduc
       data: {
         idPallet: pallet.idPallet,
         idPosicion: posicionEncontrada.idPosicion,
-        cantidad: Number(cantidadCajas),
-        fechaIngreso: new Date(),
+        cantidad,
+        fechaIngreso,
       },
     });
 

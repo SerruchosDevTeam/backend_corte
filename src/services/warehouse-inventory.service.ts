@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
+import type { PrismaClient } from '@prisma/client';
 
 export async function getWarehouseInventory(actorId: number, tipo: 'PATIO' | 'CAMARA_FRIO_2') {
   const actor = await prisma.usuario.findUnique({ where: { idUsuario: actorId }, select: { estado: true } });
@@ -19,5 +20,39 @@ export async function getWarehouseInventory(actorId: number, tipo: 'PATIO' | 'CA
       fechaIngreso: pallet.fechaIngreso.toISOString(), fechaEnvasado: pallet.lote.fechaProducida.toISOString(),
       vencimiento: pallet.fechaVencimiento.toISOString(),
     }))
+  };
+}
+
+export async function getPatioPalletDetail(actorId: number, idPallet: number, db: Pick<PrismaClient, 'usuario' | 'pallet'> = prisma) {
+  const actor = await db.usuario.findUnique({ where: { idUsuario: actorId }, select: { estado: true } });
+  if (!actor?.estado) throw new ServiceError('La cuenta no está disponible.', 403);
+  const pallet = await db.pallet.findUnique({
+    where: { idPallet },
+    include: {
+      lote: { include: { tipoCerveza: true } }, tipoEnvase: true,
+      posicionActual: { include: { posicion: { include: { bodega: true } } } },
+      notasCalidad: {
+        orderBy: [{ fecha: 'desc' }, { idNota: 'desc' }],
+        include: { usuario: { select: { nombre: true, apellidoPaterno: true } } },
+      },
+    },
+  });
+  if (!pallet || pallet.posicionActual?.posicion.bodega.tipo !== 'PATIO') {
+    throw new ServiceError('El pallet no está disponible en Patio.', 404);
+  }
+  const { posicionActual } = pallet;
+  return {
+    id: pallet.idPallet, lote: pallet.lote.codigoLote,
+    cerveza: pallet.lote.tipoCerveza.nombreCerveza,
+    envase: pallet.tipoEnvase.nombreEnvase, cantidad: posicionActual.cantidad,
+    estado: pallet.estado, bodega: posicionActual.posicion.bodega.nombre,
+    posicion: `${posicionActual.posicion.fila}${posicionActual.posicion.columna} · Nivel ${posicionActual.posicion.nivel}`,
+    fechaIngreso: pallet.fechaIngreso.toISOString(),
+    fechaEnvasado: pallet.lote.fechaProducida.toISOString(),
+    vencimiento: pallet.fechaVencimiento.toISOString(),
+    notas: pallet.notasCalidad.map(nota => ({
+      id: nota.idNota, contenido: nota.contenido, fecha: nota.fecha.toISOString(),
+      autor: `${nota.usuario.nombre} ${nota.usuario.apellidoPaterno}`.trim(),
+    })),
   };
 }

@@ -21,16 +21,18 @@ export async function createPatioIngreso(actorId: number, raw: unknown, db: Pris
 
   const fechaEnvasado = new Date(input.fechaEnvasado);
   const fechaIngreso = new Date();
-  const vencimiento = new Date(fechaEnvasado);
-  vencimiento.setUTCDate(vencimiento.getUTCDate() + cerveza.vidaUtil);
-
   try {
     return await db.$transaction(async tx => {
-      const lote = await tx.lote.create({ data: {
-        codigoLote: input.codigoLote,
-        idCerveza: cerveza.idCerveza,
-        fechaProducida: fechaEnvasado,
-      } });
+      const lote = await tx.lote.upsert({
+        where: { codigoLote: input.codigoLote },
+        update: {},
+        create: { codigoLote: input.codigoLote, idCerveza: cerveza.idCerveza, fechaProducida: fechaEnvasado },
+      });
+      if (lote.idCerveza !== cerveza.idCerveza) {
+        throw new ServiceError('Ese ID de lote ya existe con otro tipo de cerveza. Selecciona la cerveza del lote existente.', 409);
+      }
+      const vencimiento = new Date(lote.fechaProducida);
+      vencimiento.setUTCDate(vencimiento.getUTCDate() + cerveza.vidaUtil);
       // Patio no usa posiciones físicas por pallet; una posición lógica compartida
       // mantiene las filas visibles en el inventario existente.
       const posicion = await tx.posicion.upsert({
@@ -38,16 +40,19 @@ export async function createPatioIngreso(actorId: number, raw: unknown, db: Pris
         create: { idBodega: patio.idBodega, fila: 'P', columna: '1', nivel: 1 },
         update: {},
       });
-      await tx.pallet.createMany({ data: Array.from({ length: input.numeroPallets }, () => ({
-        idLote: lote.idLote,
-        idEnvase: envase.idEnvase,
-        cantidadProductos: input.cantidad,
-        fechaCreacion: fechaIngreso,
-        fechaIngreso,
-        fechaVencimiento: vencimiento,
-        estado: 'PATIO' as const,
-      })) });
-      const pallets = await tx.pallet.findMany({ where: { idLote: lote.idLote }, select: { idPallet: true }, orderBy: { idPallet: 'asc' } });
+      // Cada ID devuelto pertenece a este ingreso, incluso si el lote ya tenía pallets.
+      const pallets = [];
+      for (let index = 0; index < input.numeroPallets; index++) {
+        pallets.push(await tx.pallet.create({ data: {
+          idLote: lote.idLote,
+          idEnvase: envase.idEnvase,
+          cantidadProductos: input.cantidad,
+          fechaCreacion: fechaIngreso,
+          fechaIngreso,
+          fechaVencimiento: vencimiento,
+          estado: 'PATIO',
+        }, select: { idPallet: true } }));
+      }
       await tx.palletPosicion.createMany({ data: pallets.map(pallet => ({
         idPallet: pallet.idPallet, idPosicion: posicion.idPosicion,
         cantidad: input.cantidad, fechaIngreso,
@@ -60,12 +65,12 @@ export async function createPatioIngreso(actorId: number, raw: unknown, db: Pris
         id: pallet.idPallet, lote: lote.codigoLote, cerveza: cerveza.nombreCerveza,
         envase: envase.nombreEnvase, envaseActivo: true, cantidad: input.cantidad,
         estado: 'PATIO', bodega: patio.nombre, posicion: 'P1 · Nivel 1',
-        fechaIngreso: fechaIngreso.toISOString(), fechaEnvasado: fechaEnvasado.toISOString(),
+        fechaIngreso: fechaIngreso.toISOString(), fechaEnvasado: lote.fechaProducida.toISOString(),
         vencimiento: vencimiento.toISOString(),
       })) };
-    }, { timeout: 20000 });
+    }, { timeout: 60000 });
   } catch (error) {
-    if (prismaErrorCode(error) === 'P2002') throw new ServiceError('Ya existe un lote con ese ID.', 409);
+    if (prismaErrorCode(error) === 'P2002') throw new ServiceError('El lote cambió durante el registro. Revisa los datos y vuelve a intentarlo.', 409);
     throw error;
   }
 }

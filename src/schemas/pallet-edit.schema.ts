@@ -7,12 +7,11 @@ export const palletEditSchema = z.object({
   idCerveza: z.number().int().positive(),
   idEnvase: z.number().int().positive(),
   cantidad: z.number().int().min(1).max(60),
-  fechaIngreso: z.iso.date(),
-  fechaVencimiento: z.iso.date(),
+  fechaEnvasado: z.iso.date(),
   nota: z.string().trim().max(2000).default(''),
 }).strict().superRefine((data, ctx) => {
   const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
-  if (data.fechaIngreso > hoy) {
-    ctx.addIssue({ code: 'custom', message: 'El ingreso no puede ser futuro.' });
+  if (data.fechaEnvasado > hoy) {
+    ctx.addIssue({ code: 'custom', message: 'La fecha de envase no puede ser futura.' });
   }
 });

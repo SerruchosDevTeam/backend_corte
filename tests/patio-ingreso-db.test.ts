@@ -36,6 +36,18 @@ test('MySQL: cinco pallets de Patio se guardan juntos y la prueba revierte sus e
         assert.equal('fotos' in lote, false);
         assert.equal(await tx.palletPosicion.count({ where: { idPallet: { in: ids } } }), 5);
         assert.equal(await tx.notaCalidad.count({ where: { idPallet: { in: ids } } }), 5);
+        const second = await createPatioIngreso(actor.idUsuario, {
+          codigoLote, idCerveza: cerveza.idCerveza, envase: 'Barril',
+          cantidad: 8, numeroPallets: 2, fechaEnvasado: new Date(Date.now() + 86400000).toISOString(),
+          notaCalidad: 'Segundo ingreso del mismo lote',
+        }, client);
+        const secondIds = second.rows.map(row => row.id);
+        assert.equal(secondIds.length, 2);
+        assert.ok(secondIds.every(id => !ids.includes(id)));
+        assert.equal(await tx.pallet.count({ where: { idLote: lote.idLote } }), 7);
+        assert.ok(second.rows.every(row => row.fechaEnvasado.slice(0, 10) === lote.fechaProducida.toISOString().slice(0, 10)));
+        assert.equal(await tx.palletPosicion.count({ where: { idPallet: { in: secondIds } } }), 2);
+        assert.equal(await tx.notaCalidad.count({ where: { idPallet: { in: secondIds } } }), 2);
         throw rollback;
       }, { timeout: 20000 }), error => error === rollback);
       assert.equal(await prisma.lote.findUnique({ where: { codigoLote } }), null);

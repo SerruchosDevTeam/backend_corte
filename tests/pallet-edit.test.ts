@@ -5,15 +5,17 @@ import { editPallet, getPalletEdit } from '../src/services/pallet-edit.service';
 import { canManagePallets } from '../src/services/pallet-permissions.service';
 
 const input = { revision: 'a'.repeat(64), revisionLote: 'b'.repeat(64), alcance: 'pallet', idCerveza: 1, idEnvase: 2, cantidad: 30,
-  fechaIngreso: '2026-01-02', fechaVencimiento: '2026-05-01', nota: '' };
+  fechaEnvasado: '2026-01-02', nota: '' };
 
 test('HU-12: IDs, estado y ubicación están protegidos; valida fechas y cantidades', async () => {
   assert.ok(palletEditSchema.safeParse(input).success);
+  assert.ok(palletEditSchema.safeParse({ ...input, fechaEnvasado: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date()) }).success);
   for (const changes of [
     { id: 10 }, { idLote: 4 }, { codigoLote: 'CAMBIADO' }, { estado: 'EN_CAMION' }, { posicion: {} },
-    { idCerveza: 0 }, { alcance: 'otro' }, { revisionLote: 'inválida' }, { fechaEnvasado: '2026-01-01' },
+    { idCerveza: 0 }, { alcance: 'otro' }, { revisionLote: 'inválida' }, { fechaIngreso: '2026-01-01' },
     { cantidad: 0 }, { cantidad: 61 }, { cantidad: 1.5 }, { idEnvase: 0 },
-    { fechaIngreso: '2026-02-30' }, { fechaIngreso: '2999-01-01' }, { nota: 'a'.repeat(2001) },
+    { fechaEnvasado: '2026-02-30' }, { fechaEnvasado: '2999-01-01' },
+    { fechaVencimiento: '2030-01-01' }, { nota: 'a'.repeat(2001) },
   ]) await assert.rejects(editPallet(1, 10, { ...input, ...changes }, {} as any), (e: any) => e.status === 400);
 });
 

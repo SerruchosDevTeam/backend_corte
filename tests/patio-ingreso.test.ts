@@ -12,12 +12,12 @@ const input = {
 
 test('ingreso de Patio: crea cinco pallets del mismo lote y cinco filas visibles', async () => {
   const writes: Record<string, any> = {};
+  let nextId = 101;
   const tx = {
-    lote: { create: async ({ data }: any) => { writes.lote = data; return { idLote: 17, codigoLote: data.codigoLote }; } },
+    lote: { upsert: async ({ create }: any) => { writes.lote = create; return { idLote: 17, ...create }; } },
     posicion: { upsert: async ({ where }: any) => { writes.position = where; return { idPosicion: 8 }; } },
     pallet: {
-      createMany: async ({ data }: any) => { writes.pallets = data; return { count: data.length }; },
-      findMany: async () => [101, 102, 103, 104, 105].map(idPallet => ({ idPallet })),
+      create: async ({ data }: any) => { (writes.pallets ??= []).push(data); return { idPallet: nextId++ }; },
     },
     palletPosicion: { createMany: async ({ data }: any) => { writes.positions = data; } },
     notaCalidad: { createMany: async ({ data }: any) => { writes.notes = data; } },
@@ -47,6 +47,50 @@ test('ingreso de Patio: crea cinco pallets del mismo lote y cinco filas visibles
   assert.equal('fotos' in writes.lote, false);
 });
 
+test('ingreso de Patio: reutiliza un lote existente en Patio o Cámara sin vincular pallets anteriores', async () => {
+  const productionDate = new Date('2026-09-20T00:00:00.000Z');
+  const created: any[] = [];
+  const positions: any[] = [];
+  const notes: any[] = [];
+  let nextId = 201;
+  const tx = {
+    lote: { upsert: async () => ({ idLote: 17, codigoLote: input.codigoLote, idCerveza: 4, fechaProducida: productionDate }) },
+    posicion: { upsert: async () => ({ idPosicion: 8 }) },
+    pallet: { create: async ({ data }: any) => { created.push(data); return { idPallet: nextId++ }; } },
+    palletPosicion: { createMany: async ({ data }: any) => { positions.push(...data); } },
+    notaCalidad: { createMany: async ({ data }: any) => { notes.push(...data); } },
+  };
+  const db = {
+    tipoCerveza: { findFirst: async () => ({ idCerveza: 4, nombreCerveza: 'Stout', vidaUtil: 180 }) },
+    tipoEnvase: { findMany: async () => [{ idEnvase: 2, nombreEnvase: 'Barril Euro 30L' }] },
+    bodega: { findFirst: async () => ({ idBodega: 3, nombre: 'El Patio' }) },
+    $transaction: async (callback: any) => callback(tx),
+  } as any;
+  const result = await createPatioIngreso(7, { ...input, numeroPallets: 2 }, db);
+  assert.deepEqual(result.rows.map(row => row.id), [201, 202]);
+  assert.ok(result.rows.every(row => row.fechaEnvasado === productionDate.toISOString()));
+  assert.ok(result.rows.every(row => row.vencimiento === '2027-03-19T00:00:00.000Z'));
+  assert.deepEqual(positions.map(position => position.idPallet), [201, 202]);
+  assert.deepEqual(notes.map(note => note.idPallet), [201, 202]);
+  assert.equal(created.length, 2);
+  assert.ok(created.every(pallet => pallet.idLote === 17 && pallet.idEnvase === 2));
+});
+
+test('ingreso de Patio: rechaza otra cerveza para el mismo lote sin crear pallets', async () => {
+  let creations = 0;
+  const db = {
+    tipoCerveza: { findFirst: async () => ({ idCerveza: 4, nombreCerveza: 'Stout', vidaUtil: 180 }) },
+    tipoEnvase: { findMany: async () => [{ idEnvase: 2, nombreEnvase: 'Barril Euro' }] },
+    bodega: { findFirst: async () => ({ idBodega: 3, nombre: 'Patio' }) },
+    $transaction: async (callback: any) => callback({
+      lote: { upsert: async () => ({ idLote: 17, codigoLote: input.codigoLote, idCerveza: 1, fechaProducida: new Date() }) },
+      pallet: { create: async () => { creations++; } },
+    }),
+  } as any;
+  await assert.rejects(createPatioIngreso(7, input, db), (error: any) => error.status === 409 && /otro tipo de cerveza/.test(error.message));
+  assert.equal(creations, 0);
+});
+
 test('ingreso de Patio: acepta datos sin imágenes y rechaza fotos en la solicitud', () => {
   assert.equal(patioIngresoSchema.safeParse(input).success, true);
   for (const bad of [
@@ -70,7 +114,7 @@ test('ingreso de Patio: valida límites, enteros, campos y fecha antes de accede
   }
 });
 
-test('ingreso de Patio: informa configuración ausente y lote duplicado sin ocultar el error', async () => {
+test('ingreso de Patio: informa configuración ausente y conflictos de concurrencia', async () => {
   let transactions = 0;
   const db = {
     tipoCerveza: { findFirst: async () => ({ idCerveza: 4, nombreCerveza: 'Stout', vidaUtil: 120 }) },
@@ -81,7 +125,7 @@ test('ingreso de Patio: informa configuración ausente y lote duplicado sin ocul
   await assert.rejects(createPatioIngreso(7, input, db), (error: any) => error.status === 409 && /Patio/.test(error.message));
   assert.equal(transactions, 0);
   db.bodega.findFirst = async () => ({ idBodega: 3, nombre: 'Patio' });
-  await assert.rejects(createPatioIngreso(7, input, db), (error: any) => error.status === 409 && /Ya existe un lote/.test(error.message));
+  await assert.rejects(createPatioIngreso(7, input, db), (error: any) => error.status === 409 && /cambió durante el registro/.test(error.message));
   db.tipoCerveza.findFirst = async () => null;
   await assert.rejects(createPatioIngreso(7, input, db), (error: any) => error.status === 400);
   assert.equal(transactions, 1);

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { prisma } from '../src/lib/prisma';
 import { getPalletEdit, editPallet } from '../src/services/pallet-edit.service';
+import { getWarehousePalletDetail } from '../src/services/warehouse-inventory.service';
+import { agregarNotaCalidad } from '../src/services/pallet-operations.service';
 
 test('HU-12 MySQL: edición individual y masiva, concurrencia y reglas de cámara; rollback total',
   { skip: process.env.RUN_DB_TESTS !== '1' }, async () => {
@@ -28,17 +30,23 @@ test('HU-12 MySQL: edición individual y masiva, concurrencia y reglas de cámar
         const original = await getPalletEdit(actor.idUsuario, id, client);
         const changes = { revision: original.pallet.revision, revisionLote: original.lote.revision, alcance: 'pallet' as const,
           idCerveza: lote.idCerveza, idEnvase: lata.idEnvase,
-          cantidad: 12, fechaIngreso: '2026-01-04', fechaVencimiento: '2026-07-01', nota: 'Control HU12' };
+          cantidad: 12, fechaEnvasado: '2025-12-26', nota: 'Control HU12' };
         await editPallet(actor.idUsuario, id, changes, client);
         const saved = await getPalletEdit(actor.idUsuario, id, client);
         assert.equal(saved.pallet.cantidad, 12);
         assert.equal(saved.pallet.idCerveza, lote.idCerveza);
-        assert.equal(saved.pallet.fechaEnvasado, '2026-01-01');
+        assert.equal(saved.pallet.fechaEnvasado, '2025-12-26');
+        assert.equal(saved.pallet.fechaIngreso, '2026-01-02');
+        assert.equal(saved.pallet.fechaVencimiento, '2026-05-26');
+        const individualDetail = await getWarehousePalletDetail(actor.idUsuario, id, 'PATIO', tx as any);
+        assert.equal(individualDetail.fechaEnvasado.slice(0, 10), '2025-12-26');
+        assert.equal(individualDetail.vencimiento.slice(0, 10), '2026-05-26');
         assert.equal(saved.pallet.idEnvase, lata.idEnvase);
         assert.equal(saved.pallet.lote, lote.codigoLote);
         assert.equal(saved.pallet.estado, 'PATIO');
         assert.equal((await tx.palletPosicion.findUnique({ where: { idPallet: id } }))!.cantidad, 12);
         assert.deepEqual(await tx.pallet.findUnique({ where: { idPallet: sibling.idPallet } }), sibling);
+        assert.equal((await getPalletEdit(actor.idUsuario, sibling.idPallet, client)).pallet.fechaEnvasado, '2026-01-01');
         assert.deepEqual(await tx.lote.findUnique({ where: { idLote: lote.idLote } }), lote);
         assert.equal(await tx.notaCalidad.count({ where: { idPallet: id } }), 1);
         await assert.rejects(editPallet(actor.idUsuario, id, changes, client), (e: any) => e.status === 409);
@@ -48,6 +56,9 @@ test('HU-12 MySQL: edición individual y masiva, concurrencia y reglas de cámar
         const beerEdit = { ...changes, alcance: 'lote' as const, revision: saved.pallet.revision,
           revisionLote: saved.lote.revision, idCerveza: cervezas[1].idCerveza, nota: '' };
         await editPallet(actor.idUsuario, id, beerEdit, client);
+        const expiracionNueva = new Date('2025-12-26T00:00:00Z');
+        expiracionNueva.setUTCDate(expiracionNueva.getUTCDate() + cervezas[1].vidaUtil);
+        assert.equal((await getPalletEdit(actor.idUsuario, id, client)).pallet.fechaVencimiento, expiracionNueva.toISOString().slice(0, 10));
         assert.equal((await tx.lote.findUnique({ where: { idLote: lote.idLote } }))!.idCerveza, cervezas[1].idCerveza);
         assert.equal((await getPalletEdit(actor.idUsuario, id, client)).pallet.idCerveza, cervezas[1].idCerveza);
         assert.equal((await getPalletEdit(actor.idUsuario, sibling.idPallet, client)).pallet.idCerveza, cervezas[1].idCerveza);
@@ -67,16 +78,22 @@ test('HU-12 MySQL: edición individual y masiva, concurrencia y reglas de cámar
         const inCamera = await getPalletEdit(actor.idUsuario, id, client);
         await assert.rejects(editPallet(actor.idUsuario, id, { ...beerEdit, alcance: 'pallet', revision: inCamera.pallet.revision }, client), (e: any) => e.status === 400 && /posición/.test(e.message));
         assert.equal((await tx.pallet.findUnique({ where: { idPallet: id } }))!.idEnvase, barril.idEnvase);
-        await editPallet(actor.idUsuario, id, { ...beerEdit, alcance: 'pallet', revision: inCamera.pallet.revision, idEnvase: barril.idEnvase, cantidad: 11 }, client);
+        await editPallet(actor.idUsuario, id, { ...beerEdit, alcance: 'pallet', revision: inCamera.pallet.revision, idEnvase: barril.idEnvase, cantidad: 11, fechaEnvasado: '2025-12-20' }, client);
+        assert.equal((await getPalletEdit(actor.idUsuario, id, client)).pallet.fechaEnvasado, '2025-12-20');
         assert.equal((await getPalletEdit(actor.idUsuario, id, client)).pallet.cantidad, 11);
         // Bodega 2 utiliza la misma edición sin alterar el estado ni la ubicación.
         const bodega2 = await tx.bodega.create({ data: { nombre: 'QA HU12', tipo: 'CAMARA_FRIO_2', capacidad: 1 } });
         const pos2 = await tx.posicion.create({ data: { idBodega: bodega2.idBodega, fila: 'A', columna: '1', nivel: 1 } });
         await tx.palletPosicion.update({ where: { idPallet: id }, data: { idPosicion: pos2.idPosicion } });
         const inBodega = await getPalletEdit(actor.idUsuario, id, client);
-        await editPallet(actor.idUsuario, id, { ...beerEdit, alcance: 'pallet', revision: inBodega.pallet.revision, cantidad: 8 }, client);
+        await editPallet(actor.idUsuario, id, { ...beerEdit, alcance: 'pallet', revision: inBodega.pallet.revision, cantidad: 8, fechaEnvasado: '2025-12-19' }, client);
+        assert.equal((await getPalletEdit(actor.idUsuario, id, client)).pallet.fechaEnvasado, '2025-12-19');
         assert.equal((await getPalletEdit(actor.idUsuario, id, client)).pallet.cantidad, 8);
         assert.equal((await tx.palletPosicion.findUnique({ where: { idPallet: id } }))!.idPosicion, pos2.idPosicion);
+        await agregarNotaCalidad(actor.idUsuario, id, 'Nota Bodega 2', client);
+        const detalleBodega = await getWarehousePalletDetail(actor.idUsuario, id, 'CAMARA_FRIO_2', tx as any);
+        assert.ok(detalleBodega.notas.some(nota => nota.contenido === 'Nota Bodega 2'));
+        await assert.rejects(getWarehousePalletDetail(actor.idUsuario, id, 'PATIO', tx as any), (e: any) => e.status === 404);
         throw rollback;
       }, { timeout: 20000 }), e => e === rollback);
       assert.ok(id);

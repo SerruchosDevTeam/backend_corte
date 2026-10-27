@@ -109,6 +109,16 @@ Pruebas: `node --import tsx --test tests/*.test.ts`.
 
 La grilla de cámara entrega `fechaIngreso` del pallet junto con `fechaVencimiento`, para ordenar la salida por vencimiento, ingreso e ID numérico.
 
+### Ingreso de otro pallet de un lote existente en Cámara
+
+`POST /api/pallets` acepta un `codigoLoteNuevo` que ya exista. En ese caso crea
+un pallet con un ID propio, vinculado al mismo registro de `lote`. Conserva la
+cerveza y fecha de envasado del lote existente y calcula el vencimiento desde
+esa fecha. La cerveza se guarda una sola vez en `lote`; el envase se guarda en
+cada `pallet`, por lo que un mismo lote puede incluir latas y barriles. Si la
+cerveza seleccionada no coincide, responde 409 con una explicación.
+No se requieren columnas ni migraciones nuevas para compartir un lote.
+
 ## HU-04 — Ingreso masivo a Patio
 
 `POST /api/warehouses/locations/patio/ingresos` requiere una sesión activa.
@@ -141,21 +151,31 @@ una cerveza, un envase Barril y un usuario activo.
 - `GET /api/pallets/permisos`: consulta permisos actuales de la cuenta activa.
 - `GET /api/pallets/:id/edicion`: devuelve datos, catálogos, número de pallets del lote y revisiones del pallet y del lote.
 - `PUT /api/pallets/:id/datos`: recibe `alcance` (`pallet` o `lote`) y actualiza
-  cerveza, envase, cantidad (1–60), ingreso, vencimiento y una nota opcional.
+  cerveza, envase, cantidad (1–60), fecha de envase y una nota opcional.
   Requiere las revisiones recibidas al abrir.
 
 Jefe de planta y Calidad pueden editar y reorganizar. Los IDs, el lote asociado,
-el envasado, el estado y la posición no se reciben como campos editables.
-La cerveza y fecha de envasado siguen siendo atributos compartidos del lote.
-Con alcance `pallet`, solo se editan envase, cantidad, ingreso, vencimiento y nota
+el estado y la posición no se reciben como campos editables.
+La cerveza sigue siendo un atributo compartido del lote.
+Con alcance `pallet`, solo se editan envase, cantidad, fecha de envase y nota
 del pallet seleccionado; la cerveza se conserva. Con alcance `lote`, los valores
 del formulario se aplican a **todos los pallets del lote**, incluida la cerveza.
 Este alcance exige que todos estén disponibles en Cámara, Patio o Bodega 2; se
 verifican las revisiones y las reglas de envase de cada posición antes de guardar.
-La cantidad y el ingreso se sincronizan con `pallet_posicion` en la misma
+La cantidad se sincroniza con `pallet_posicion` en la misma
 transacción; una nota se añade en `nota_calidad` por cada pallet afectado. Los movimientos de cámara
 siguen usando `POST /api/pallets/reorganizar`, con validación de ocupación,
 apilamiento, permisos y cambios concurrentes. Las fotos continúan sin persistencia.
+
+La fecha de envase individual se conserva temporalmente en `auditoria`, con
+`entidad = 'pallet'`, `accion = 'FECHA_ENVASADO'`, `id_entidad` igual al ID del
+pallet y `detalle` en formato `AAAA-MM-DD`. Se usa la entrada de mayor `id_log`;
+si no existe, se utiliza `lote.fecha_producida`. Una corrección desplaza el
+vencimiento por la misma cantidad de días; si cambia la cerveza, se recalcula
+según su vida útil. La fecha de ingreso original no se modifica. No se deben
+eliminar estos registros de auditoría: son necesarios para recuperar la fecha
+individual. Cuando se añada una columna a `pallet`, será necesario migrar la
+última corrección de cada pallet antes de retirar este mecanismo.
 
 ### Retirar columnas individuales de una instalación existente
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { palletEditSchema } from '../src/schemas/pallet-edit.schema';
 import { editPallet, getPalletEdit } from '../src/services/pallet-edit.service';
-import { canManagePallets } from '../src/services/pallet-permissions.service';
+import { palletPermissions } from '../src/services/pallet-permissions.service';
 
 const input = { revision: 'a'.repeat(64), revisionLote: 'b'.repeat(64), alcance: 'pallet', idCerveza: 1, idEnvase: 2, cantidad: 30,
   fechaEnvasado: '2026-01-02', nota: '' };
@@ -19,14 +19,20 @@ test('HU-12: IDs, estado y ubicación están protegidos; valida fechas y cantida
   ]) await assert.rejects(editPallet(1, 10, { ...input, ...changes }, {} as any), (e: any) => e.status === 400);
 });
 
+test('los permisos dependen de lo configurado para el cargo, no de su nombre', async () => {
+  const permisos = (nombres: string[]) => nombres.map(nombrePermiso => ({ permiso: { nombrePermiso } }));
+  const leer = (nombreTipo: string, nombres: string[]) => palletPermissions(1, { usuario: { findUnique: async () => ({ estado: true, tipoUsuario: { nombreTipo, permisos: permisos(nombres) } }) } } as any);
+  assert.deepEqual(await leer('Personal de reparto', ['pallets.editar', 'pallets.reorganizar']), { editar: true, reorganizar: true });
+  assert.deepEqual(await leer('Jefe de planta', ['pallets.editar']), { editar: true, reorganizar: false });
+  assert.deepEqual(await leer('Calidad', []), { editar: false, reorganizar: false });
+});
+
 test('HU-12: permisos reales y bloqueo de pallets que ya salieron', async () => {
-  for (const role of ['Jefe de planta', 'Calidad', 'Encargado']) assert.ok(canManagePallets(role));
-  for (const role of ['Ayudante', 'Operario', 'Personal de reparto']) assert.equal(canManagePallets(role), false);
-  const actor = { estado: true, tipoUsuario: { nombreTipo: 'Ayudante' } };
+  const actor: any = { estado: true, tipoUsuario: { permisos: [] } };
   const tx = { usuario: { findUnique: async () => actor }, pallet: { findUnique: async () => ({ estado: 'EN_CAMION' }) } };
   const client = { $transaction: async (fn: any) => fn(tx) } as any;
   await assert.rejects(getPalletEdit(1, 10, client), (e: any) => e.status === 403);
-  actor.tipoUsuario.nombreTipo = 'Calidad';
+  actor.tipoUsuario.permisos = [{ permiso: { nombrePermiso: 'pallets.editar' } }];
   await assert.rejects(getPalletEdit(1, 10, client), (e: any) => e.status === 409);
   actor.estado = false;
   await assert.rejects(getPalletEdit(1, 10, client), (e: any) => e.status === 403);

@@ -102,6 +102,10 @@ app.listen(PORT, () => {
     POST   /api/config/cervezas                           Crear una cerveza
     PUT    /api/config/cervezas/:id                       Actualizar una cerveza
 
+  Configuración — Permisos
+    GET    /api/config/permisos                           Listar permisos por cargo
+    PUT    /api/config/permisos/:idTipoUsuario/:idPermiso Activar o desactivar un permiso
+
   Configuración — Alertas
     GET    /api/config/alertas                            Listar reglas de alerta
     POST   /api/config/alertas                            Crear una regla de alerta

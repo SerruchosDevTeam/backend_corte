@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { canManagePallets } from './pallet-permissions.service';
+import { actorConPermisos, PERMISO_REORGANIZAR, tienePermiso } from './pallet-permissions.service';
 import { mapEnvaseToFrontend } from '../lib/mappers';
 import { ServiceError } from '../lib/service-error';
 
@@ -35,14 +35,15 @@ export async function palletOperation(actorId: number, operation:
   | { kind: 'move'; moves: Move[]; expected?: Move[]; nota?: string }
   | { kind: 'layout'; moves: Move[]; expected: Move[] }, client = prisma) {
   return client.$transaction(async tx => {
-    const actor = await tx.usuario.findUnique({ where: { idUsuario: actorId }, include: { tipoUsuario: true } });
+    const actor = await tx.usuario.findUnique({ where: { idUsuario: actorId }, include: actorConPermisos });
     if (!actor?.estado) throw new PalletOperationError('La cuenta no está activa.', 403);
-    if (operation.kind === 'move' && operation.moves.length && !canManagePallets(actor.tipoUsuario.nombreTipo)) {
-      // Los usuarios activos pueden registrar notas, pero solo Jefe de planta y Calidad reorganizan.
-      if (!operation.nota || operation.expected) throw new PalletOperationError('Solo Jefe de planta y Calidad pueden reorganizar la cámara.', 403);
+    const puedeReorganizar = tienePermiso(actor, PERMISO_REORGANIZAR);
+    if (operation.kind === 'move' && operation.moves.length && !puedeReorganizar) {
+      // Los usuarios activos pueden registrar notas; reorganizar depende del permiso de su cargo.
+      if (!operation.nota || operation.expected) throw new PalletOperationError('Tu cargo no tiene permiso para reorganizar la cámara.', 403);
     }
-    if (operation.kind === 'layout' && !canManagePallets(actor.tipoUsuario.nombreTipo)) {
-      throw new PalletOperationError('Solo Jefe de planta y Calidad pueden reorganizar la cámara.', 403);
+    if (operation.kind === 'layout' && !puedeReorganizar) {
+      throw new PalletOperationError('Tu cargo no tiene permiso para reorganizar la cámara.', 403);
     }
     const warehouse = await tx.bodega.findFirst({ where: { tipo: 'CAMARA_FRIO_1' } });
     if (!warehouse) throw new PalletOperationError('No se encontró la cámara principal.', 404);
@@ -131,7 +132,7 @@ export async function palletOperation(actorId: number, operation:
         const item = byId.get(move.id);
         if (!item || item.entry.pallet.estado !== 'EN_CAMARA') throw new PalletOperationError('Uno de los pallets ya no está disponible en la cámara.');
         if (same(item.posicion, move.posicion)) continue;
-        if (!canManagePallets(actor.tipoUsuario.nombreTipo)) throw new PalletOperationError('Solo Jefe de planta y Calidad pueden reorganizar la cámara.', 403);
+        if (!puedeReorganizar) throw new PalletOperationError('Tu cargo no tiene permiso para reorganizar la cámara.', 403);
         const { nivel } = move.posicion;
         const lata = isCan(item);
         if (!zoneAccepts(move.posicion, lata)) throw new PalletOperationError('El envase no corresponde a esa zona.', 400);

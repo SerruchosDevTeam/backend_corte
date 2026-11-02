@@ -93,9 +93,12 @@ Ambas operaciones usan una transacción Serializable con reintento de conflictos
 
 `/api/config` requiere un token Bearer y un jefe de planta activo, verificado en la BD.
 
+- `GET /permisos`, `PUT /permisos/:idTipoUsuario/:idPermiso`: permisos de cada cargo. El cuerpo es `{ "activo": true | false }`.
 - `GET /envases`, `POST /envases`, `PUT /envases/:id`: nombre y estado (`nombreEnvase`, `activo`).
 - `GET /cervezas`, `POST /cervezas`, `PUT /cervezas/:id`: nombre, vida útil en días, máximo fuera de cámara en horas y estado (`nombreCerveza`, `vidaUtil`, `horasMaxFueraACamara`, `activo`).
 - `GET /alertas`, `POST /alertas`, `PUT /alertas/:clave`: catálogo de reglas de stock mínimo/máximo, vencimiento y orden FEFO/FIFO.
+
+Reorganizar la cámara (`pallets.reorganizar`) y editar pallets (`pallets.editar`) dependen de `tipo_usuario_permiso`, no del nombre del cargo. `pnpm run db:migrate-permisos` crea los permisos que falten y los concede a todos los cargos; corre en cada arranque de la imagen y no reactiva lo que se haya desactivado en Configuración.
 
 Los catálogos usan `tipo_envase` y `tipo_cerveza`; no requieren migraciones ni ejecutar nuevamente el seed. Los registros se desactivan sin borrar sus relaciones históricas. Cambiar la vida útil no recalcula el vencimiento de pallets existentes.
 
@@ -154,7 +157,7 @@ una cerveza, un envase Barril y un usuario activo.
   cerveza, envase, cantidad (1–60), fecha de envase y una nota opcional.
   Requiere las revisiones recibidas al abrir.
 
-Jefe de planta y Calidad pueden editar y reorganizar. Los IDs, el lote asociado,
+Editar y reorganizar dependen de los permisos que cada cargo tenga en Configuración. Los IDs, el lote asociado,
 el estado y la posición no se reciben como campos editables.
 La cerveza sigue siendo un atributo compartido del lote.
 Con alcance `pallet`, solo se editan envase, cantidad, fecha de envase y nota

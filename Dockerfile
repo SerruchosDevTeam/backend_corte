@@ -51,4 +51,4 @@ COPY --from=builder /app/dist ./dist
 EXPOSE 3001
 
 # Sincroniza el schema de la BD y levanta el servidor Express
-CMD ["sh", "-c", "pnpm exec prisma db push && pnpm run db:migrate-camera-zones && pnpm run start"]
+CMD ["sh", "-c", "pnpm exec prisma db push && pnpm run db:migrate-camera-zones && pnpm run db:migrate-permisos && pnpm run start"]

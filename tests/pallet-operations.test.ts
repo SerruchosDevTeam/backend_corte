@@ -23,7 +23,7 @@ function database(withStalePallets = false) {
     const readRevision = revision;
     const draft = structuredClone(state);
     const result = await callback({
-      usuario: { findUnique: async () => ({ estado: active, tipoUsuario: { nombreTipo: role } }) },
+      usuario: { findUnique: async () => ({ estado: active, tipoUsuario: { permisos: role === 'Ayudante' || role === 'Personal de reparto' ? [] : [{ permiso: { nombrePermiso: 'pallets.reorganizar' } }] } }) },
       bodega: { findFirst: async () => ({ idBodega: 1 }) },
       posicion: { findMany: async ({ where }: any) => positions.filter(p => !where.OR || where.OR.some((c: any) => c.fila === p.fila && c.columna === p.columna)) },
       palletPosicion: {
@@ -177,7 +177,7 @@ test('reorganización inválida revierte todo; cambios concurrentes y permisos s
   assert.deepEqual(mock.state(), before);
   await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4) }], expected: [] }, mock.db), /cambió/);
   mock.actor(true, 'Ayudante');
-  await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4) }] }, mock.db), /Solo Jefe de planta y Calidad/);
+  await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4) }] }, mock.db), /no tiene permiso/);
   mock.actor(false, 'Jefe de planta');
   await assert.rejects(palletOperation(5, { kind: 'dispatch', id: 1, destino: 'Cliente' }, mock.db), /no está activa/);
   assert.deepEqual(mock.state(), before);

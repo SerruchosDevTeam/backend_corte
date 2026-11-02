@@ -1,6 +1,7 @@
 import { PrismaClient, EstadoPallet, TipoBodega } from '@prisma/client';
 import { fakerES as faker } from '@faker-js/faker';
 import * as bcrypt from 'bcryptjs';
+import { asegurarPermisos } from './permisos';
 
 const prisma = new PrismaClient();
 
@@ -186,6 +187,8 @@ async function main() {
       idTipoUsuario: rolEncargado.idTipoUsuario,
     },
   });
+
+  await asegurarPermisos(prisma);
 
   // ── 5. Tipos de Cerveza y Envases ──────────────────────────────────────────
 

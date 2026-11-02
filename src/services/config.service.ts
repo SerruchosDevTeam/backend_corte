@@ -3,6 +3,29 @@ import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 import { alertSchema, type EnvaseInput, type CervezaInput, type AlertaInput } from '../schemas/config.schema';
 
+export async function listPermisos() {
+  const [permisos, cargos] = await Promise.all([
+    prisma.permiso.findMany({ orderBy: { idPermiso: 'asc' } }),
+    prisma.tipoUsuario.findMany({ orderBy: { nombreTipo: 'asc' }, include: { permisos: true } }),
+  ]);
+  return {
+    permisos: permisos.map(p => ({ idPermiso: p.idPermiso, nombre: p.descripcion ?? p.nombrePermiso })),
+    cargos: cargos.map(c => ({ idTipoUsuario: c.idTipoUsuario, nombre: c.nombreTipo, permisos: c.permisos.map(p => p.idPermiso) })),
+  };
+}
+
+export async function setPermiso(idTipoUsuario: number, idPermiso: number, activo: boolean) {
+  const [cargo, permiso] = await Promise.all([
+    prisma.tipoUsuario.findUnique({ where: { idTipoUsuario } }),
+    prisma.permiso.findUnique({ where: { idPermiso } }),
+  ]);
+  if (!cargo || !permiso) throw new ServiceError('El cargo o el permiso ya no existe. Actualice la página.', 404);
+  const clave = { idTipoUsuario, idPermiso };
+  if (activo) await prisma.tipoUsuarioPermiso.upsert({ where: { idTipoUsuario_idPermiso: clave }, create: clave, update: {} });
+  else await prisma.tipoUsuarioPermiso.deleteMany({ where: clave });
+  return { ...clave, activo };
+}
+
 export function listEnvases() {
   return prisma.tipoEnvase.findMany({ orderBy: { nombreEnvase: 'asc' } });
 }

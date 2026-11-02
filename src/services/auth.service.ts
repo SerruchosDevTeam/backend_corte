@@ -13,6 +13,9 @@ const TIPO_A_ROL: Record<string, string> = {
   'Encargado': 'ENCARGADO',
 };
 
+// Un cargo desconocido nunca debe recibir acceso de administrador.
+export const rolDeTipo = (nombreTipo: string) => TIPO_A_ROL[nombreTipo] ?? 'OPERARIO';
+
 export async function login({ identificador, password }: LoginInput) {
 
   const cleanId = String(identificador).trim();
@@ -47,7 +50,7 @@ export async function login({ identificador, password }: LoginInput) {
 
   // Determinar el rol de la aplicación
   const nombreTipo = user.tipoUsuario?.nombreTipo ?? 'Operario';
-  const appRole = TIPO_A_ROL[nombreTipo] ?? 'JEFE_PLANTA';
+  const appRole = rolDeTipo(nombreTipo);
 
   // Generar el token JWT (Capa de Seguridad 2)
   const secret = process.env.JWT_SECRET || 'corte_jwt_secret_key_2024_secure';

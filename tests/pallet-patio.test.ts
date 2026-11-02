@@ -4,7 +4,7 @@ import { devolverAPatio, eliminarPalletPatio } from '../src/services/pallet-pati
 
 test('HU-12: las acciones de Patio rechazan cuentas sin permisos antes de modificar pallets', async () => {
   let reads = 0;
-  const actor = { estado: true, tipoUsuario: { nombreTipo: 'Ayudante' } };
+  const actor = { estado: true, tipoUsuario: { permisos: [] } };
   const client = { $transaction: async (fn: any) => fn({
     usuario: { findUnique: async () => actor },
     pallet: { findUnique: async () => { reads++; } },

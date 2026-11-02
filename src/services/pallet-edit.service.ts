@@ -34,7 +34,7 @@ const editable = (p: EditablePallet) => {
 };
 
 async function load(tx: Prisma.TransactionClient, actorId: number, id: number) {
-  if (!(await palletPermissions(actorId, tx)).editar) throw new ServiceError('Solo Jefe de planta y Calidad pueden editar pallets.', 403);
+  if (!(await palletPermissions(actorId, tx)).editar) throw new ServiceError('Tu cargo no tiene permiso para editar pallets.', 403);
   const pallet = await tx.pallet.findUnique({ where: { idPallet: id }, include });
   if (!pallet) throw new ServiceError('El pallet no existe.', 404);
   if (!editable(pallet)) {

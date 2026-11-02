@@ -11,6 +11,21 @@ function failure(res: Response, error: unknown) {
   return sendError(res, 'No se pudo guardar la configuración.', 500);
 }
 
+export const listPermisos: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await configService.listPermisos()); }
+  catch { return sendError(res, 'No se pudieron cargar los permisos.', 500); }
+};
+
+export const updatePermiso: RequestHandler = async (req, res) => {
+  const idTipoUsuario = Number(req.params.idTipoUsuario), idPermiso = Number(req.params.idPermiso);
+  const validIds = [idTipoUsuario, idPermiso].every(id => Number.isSafeInteger(id) && id > 0);
+  if (!validIds || typeof req.body?.activo !== 'boolean' || Object.keys(req.body).some(key => key !== 'activo')) {
+    return sendError(res, 'Indique un cargo, un permiso y el estado activo o inactivo.', 400);
+  }
+  try { return sendSuccess(res, await configService.setPermiso(idTipoUsuario, idPermiso, req.body.activo)); }
+  catch (error) { return failure(res, error); }
+};
+
 export const listEnvases: RequestHandler = async (_req, res) => {
   try { return sendSuccess(res, await configService.listEnvases()); }
   catch { return sendError(res, 'No se pudieron cargar los envases.', 500); }

@@ -5,7 +5,7 @@ import { palletPermissions } from './pallet-permissions.service';
 
 export async function eliminarPalletPatio(actorId: number, id: number, client = prisma) {
   return client.$transaction(async tx => {
-    if (!(await palletPermissions(actorId, tx)).editar) throw new ServiceError('Solo Jefe de planta y Calidad pueden eliminar pallets.', 403);
+    if (!(await palletPermissions(actorId, tx)).editar) throw new ServiceError('Tu cargo no tiene permiso para editar pallets.', 403);
     const pallet = await tx.pallet.findUnique({ where: { idPallet: id }, include: {
       lote: true, posicionActual: { include: { posicion: { include: { bodega: true } } } },
       _count: { select: { movimientos: true } },
@@ -47,7 +47,7 @@ export async function eliminarPalletPatio(actorId: number, id: number, client = 
 
 export async function devolverAPatio(actorId: number, id: number, client = prisma) {
   return client.$transaction(async tx => {
-    if (!(await palletPermissions(actorId, tx)).editar) throw new ServiceError('Solo Jefe de planta y Calidad pueden devolver pallets a Patio.', 403);
+    if (!(await palletPermissions(actorId, tx)).editar) throw new ServiceError('Tu cargo no tiene permiso para editar pallets.', 403);
     const pallet = await tx.pallet.findUnique({ where: { idPallet: id }, include: { posicionActual: { include: { posicion: { include: { bodega: true } } } } } });
     const current = pallet?.posicionActual;
     if (!pallet || !current || pallet.estado !== 'EN_CAMARA' || current.posicion.bodega.tipo !== 'CAMARA_FRIO_1') {

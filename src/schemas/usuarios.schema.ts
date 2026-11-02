@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+export const normalizarRut = (value: string) => value.replace(/[.\-]/g, '').toUpperCase();
+
 export const createSchema = z.object({
-  rut: z.string().trim().transform(value => value.replace(/[.\-]/g, '').toUpperCase())
+  rut: z.string().trim().transform(normalizarRut)
     .pipe(z.string().regex(/^\d{7,8}[\dK]$/, 'Ingrese un RUT válido.')),
   nombre: z.string().trim().min(1).max(100),
   apellido: z.string().trim().min(1).max(100),

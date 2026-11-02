@@ -14,7 +14,6 @@ interface FrontendPallet {
   estado: string;
   cantidad: number;
   envase: string;
-  notasCalidad?: string[];
 }
 
 interface GridInfo {
@@ -82,14 +81,6 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
             },
           },
           tipoEnvase: true,
-          notasCalidad: {
-            select: {
-              contenido: true,
-            },
-            orderBy: {
-              fecha: 'desc',
-            },
-          },
         },
       },
       posicion: true,
@@ -100,7 +91,6 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
   const fechas = await fechasEnvasado(prisma, palletPosiciones.map(pp => pp.pallet));
   const pallets: FrontendPallet[] = palletPosiciones.map((pp) => {
     const { pallet, posicion } = pp;
-    const notas = pallet.notasCalidad.map((n) => n.contenido);
 
     return {
       id: pallet.idPallet.toString(),
@@ -117,7 +107,6 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
       estado: mapEstadoToFrontend(pallet.estado),
       cantidad: pallet.cantidadProductos,
       envase: mapEnvaseToFrontend(pallet.tipoEnvase.nombreEnvase),
-      ...(notas.length > 0 ? { notasCalidad: notas } : {}),
     };
   });
 

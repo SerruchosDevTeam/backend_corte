@@ -19,7 +19,11 @@ test('Cámara: un lote conserva su cerveza y admite pallets con envases distinto
       pallets.push(pallet);
       return pallet;
     } },
-    palletPosicion: { create: async ({ data }: any) => { ubicaciones.push(data); } },
+    usuario: { findUnique: async () => ({ estado: true }) },
+    bodega: { findFirst: async () => ({ idBodega: 3 }) },
+    posicion: { findMany: async ({ where }: any) => [{ idPosicion: where.columna === '1' ? 9 : 10, nivel: 1 }] },
+    palletPosicion: { findMany: async () => [], create: async ({ data }: any) => { ubicaciones.push(data); } },
+    movimiento: { createMany: async () => {} },
   };
   const db = {
     tipoCerveza: { findMany: async () => [
@@ -30,16 +34,14 @@ test('Cámara: un lote conserva su cerveza y admite pallets con envases distinto
       { idEnvase: 7, nombreEnvase: 'Caja Latas' },
       { idEnvase: 8, nombreEnvase: 'Barril Euro' },
     ] },
-    bodega: { findFirst: async () => ({ idBodega: 3 }) },
-    posicion: { findFirst: async ({ where }: any) => ({ idPosicion: where.columna === '1' ? 9 : 10 }) },
     $transaction: async (callback: any) => callback(tx),
   } as any;
   const input = { cantidadCajas: 12, codigoLoteNuevo: '  26-501  ',
     fechaProducida: '2026-01-01T00:00:00.000Z', estilo: 'IPA',
     envase: 'Lata', posicion: { row: 0, col: 0, nivel: 1 } };
-  const primero = await createPallet(input, db);
+  const primero = await createPallet(input, 3, db);
   const segundo = await createPallet({ ...input, cantidadCajas: 20, envase: 'Barril', posicion: { row: 0, col: 4, nivel: 1 },
-    fechaProducida: '2026-03-01T00:00:00.000Z' }, db);
+    fechaProducida: '2026-03-01T00:00:00.000Z' }, 3, db);
   assert.notEqual(primero.idPallet, segundo.idPallet);
   assert.equal(primero.idLote, segundo.idLote);
   assert.equal(lotes.size, 1);
@@ -48,7 +50,7 @@ test('Cámara: un lote conserva su cerveza y admite pallets con envases distinto
   assert.deepEqual(pallets.map(pallet => pallet.cantidadProductos), [12, 20]);
   assert.deepEqual(pallets.map(pallet => pallet.idEnvase), [7, 8]);
   assert.equal(ubicaciones.length, 2);
-  await assert.rejects(createPallet({ ...input, estilo: 'Stout' }, db),
+  await assert.rejects(createPallet({ ...input, estilo: 'Stout' }, 3, db),
     (error: any) => error.status === 409 && /cerveza/.test(error.message));
   assert.equal(pallets.length, 2);
 });

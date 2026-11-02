@@ -2,9 +2,10 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { canManagePallets } from './pallet-permissions.service';
 import { mapEnvaseToFrontend } from '../lib/mappers';
+import { ServiceError } from '../lib/service-error';
 
-export class PalletOperationError extends Error {
-  constructor(message: string, public status = 409) { super(message); }
+export class PalletOperationError extends ServiceError {
+  constructor(message: string, status = 409) { super(message, status); }
 }
 export interface Location { row: number; col: number; nivel: number }
 export interface Move { id: number; posicion: Location }
@@ -19,6 +20,13 @@ function zoneAccepts({ row, col }: Location, lata: boolean) {
     (row < 3 && lata && col >= 0 && col <= 2) ||
     (row < 3 && !lata && col >= 4 && col <= 5)
   );
+}
+
+export function validarDestino(lata: boolean, { row, col, nivel }: Location, stack: { lata: boolean; nivel: number }[], niveles: number) {
+  if (!zoneAccepts({ row, col, nivel }, lata)) throw new PalletOperationError('El envase no corresponde a esa zona.', 400);
+  if (!niveles || stack.length >= niveles || (lata && stack.length > 0) || stack.some(p => p.lata) || nivel < 1 || nivel > stack.length + 1 || stack.some((p, i) => p.nivel !== i + 1)) {
+    throw new PalletOperationError('La posición está llena o no permite ese apilado. Actualiza la cámara.', 409);
+  }
 }
 
 export async function palletOperation(actorId: number, operation:
@@ -38,17 +46,28 @@ export async function palletOperation(actorId: number, operation:
     }
     const warehouse = await tx.bodega.findFirst({ where: { tipo: 'CAMARA_FRIO_1' } });
     if (!warehouse) throw new PalletOperationError('No se encontró la cámara principal.', 404);
-    const positions = await tx.posicion.findMany({ where: { idBodega: warehouse.idBodega } });
-    const entries = await tx.palletPosicion.findMany({
-      where: { posicion: { idBodega: warehouse.idBodega } },
-      include: { posicion: true, pallet: { include: { tipoEnvase: true } } },
+    const include = { posicion: true, pallet: { include: { tipoEnvase: true } } } as const;
+    const ids = operation.kind === 'dispatch' ? [operation.id] : operation.kind === 'dispatch-many' ? operation.ids : null;
+    const selectedIds = new Set(ids);
+    let entries = await tx.palletPosicion.findMany({
+      where: { posicion: { idBodega: warehouse.idBodega }, ...(ids ? { idPallet: { in: ids } } : {}) }, include,
     });
+    const emptied = entries.filter(e => selectedIds.has(e.idPallet) && (operation.kind !== 'dispatch' || (operation.cantidad ?? e.cantidad) >= e.cantidad));
+    const affectedCells = emptied.map(e => ({ fila: e.posicion.fila, columna: e.posicion.columna }));
+    // Un despacho parcial no cambia posiciones; uno completo solo compacta sus celdas.
+    if (ids && affectedCells.length) entries = await tx.palletPosicion.findMany({
+      where: { posicion: { idBodega: warehouse.idBodega, OR: affectedCells } }, include,
+    });
+    const positions = !ids || affectedCells.length ? await tx.posicion.findMany({ where: { idBodega: warehouse.idBodega, ...(ids ? { OR: affectedCells } : {}) } }) : [];
+    const positionByLevel = new Map(positions.map(p => [`${p.fila}:${p.columna}:${p.nivel}`, p]));
+    const levelsByCell = new Map<string, number>();
+    for (const p of positions) { const key = `${p.fila}:${p.columna}`; levelsByCell.set(key, (levelsByCell.get(key) ?? 0) + 1); }
     // Algunos pallets antiguos conservan una relación pallet_posicion aun después
     // de salir de cámara. No ocupan espacio ni deben desplazar otros niveles.
-    let items = entries.filter(e => e.pallet.estado === 'EN_CAMARA')
-      .map(e => ({ id: e.idPallet, posicion: { row: 'ABCD'.indexOf(e.posicion.fila), col: Number(e.posicion.columna) - 1, nivel: e.posicion.nivel }, entry: e }));
+    let items = entries.filter(e => e.pallet.estado === 'EN_CAMARA').map(e => ({ id: e.idPallet, posicion: { row: 'ABCD'.indexOf(e.posicion.fila), col: Number(e.posicion.columna) - 1, nivel: e.posicion.nivel }, entry: e }));
+    const byId = new Map(items.map(p => [p.id, p]));
     if (operation.kind !== 'dispatch' && operation.kind !== 'dispatch-many' && operation.expected) {
-      if (items.length !== operation.expected.length || operation.expected.some(e => !items.some(p => p.id === e.id && same(p.posicion, e.posicion)))) {
+      if (items.length !== operation.expected.length || operation.expected.some(e => !byId.has(e.id) || !same(byId.get(e.id)!.posicion, e.posicion))) {
         throw new PalletOperationError('La cámara cambió mientras reorganizabas. Recarga la página y vuelve a intentarlo.');
       }
     }
@@ -56,17 +75,16 @@ export async function palletOperation(actorId: number, operation:
       items.filter(p => cell(p.posicion, location)).sort((a, b) => a.posicion.nivel - b.posicion.nivel)
         .forEach((p, i) => { p.posicion = { ...p.posicion, nivel: i + 1 }; });
     };
-    const levelsAt = (location: Location) => positions.filter(p => p.fila === 'ABCD'[location.row] && p.columna === String(location.col + 1)).length;
+    const levelsAt = (location: Location) => levelsByCell.get(`${'ABCD'[location.row]}:${location.col + 1}`) ?? 0;
     const isCan = (item: typeof items[number]) => mapEnvaseToFrontend(item.entry.pallet.tipoEnvase.nombreEnvase) === 'Lata';
     const now = new Date();
     let dispatchSummary: { cantidadDespachada: number; saldo: number } | undefined;
     if (operation.kind === 'dispatch' || operation.kind === 'dispatch-many') {
-      const ids = operation.kind === 'dispatch' ? [operation.id] : operation.ids;
-      if (!ids.length || new Set(ids).size !== ids.length || ids.some(id => !items.some(p => p.id === id && p.entry.pallet.estado === 'EN_CAMARA'))) {
+      if (!ids!.length || selectedIds.size !== ids!.length || ids!.some(id => byId.get(id)?.entry.pallet.estado !== 'EN_CAMARA')) {
         throw new PalletOperationError('Uno de los pallets seleccionados ya salió o no está en cámara. Actualiza la lista. No se despachó ningún pallet.');
       }
-      for (const id of ids) {
-        const item = items.find(p => p.id === id);
+      for (const id of ids!) {
+        const item = byId.get(id);
         if (!item || item.entry.pallet.estado !== 'EN_CAMARA') throw new PalletOperationError('El pallet ya salió o no está en la cámara. Actualiza la lista.');
         const disponible = item.entry.cantidad;
         const cantidad = operation.kind === 'dispatch' ? operation.cantidad ?? disponible : disponible;
@@ -110,7 +128,7 @@ export async function palletOperation(actorId: number, operation:
       }
     } else {
       for (const move of operation.moves) {
-        const item = items.find(p => p.id === move.id);
+        const item = byId.get(move.id);
         if (!item || item.entry.pallet.estado !== 'EN_CAMARA') throw new PalletOperationError('Uno de los pallets ya no está disponible en la cámara.');
         if (same(item.posicion, move.posicion)) continue;
         if (!canManagePallets(actor.tipoUsuario.nombreTipo)) throw new PalletOperationError('Solo Jefe de planta y Calidad pueden reorganizar la cámara.', 403);
@@ -134,7 +152,8 @@ export async function palletOperation(actorId: number, operation:
       }
     }
     for (const item of items) {
-      const position = positions.find(p => p.fila === 'ABCD'[item.posicion.row] && p.columna === String(item.posicion.col + 1) && p.nivel === item.posicion.nivel);
+      if ('ABCD'[item.posicion.row] === item.entry.posicion.fila && String(item.posicion.col + 1) === item.entry.posicion.columna && item.posicion.nivel === item.entry.posicion.nivel) continue;
+      const position = positionByLevel.get(`${'ABCD'[item.posicion.row]}:${item.posicion.col + 1}:${item.posicion.nivel}`);
       if (!position) throw new PalletOperationError('El nivel de destino no está configurado en la cámara.', 400);
       if (position.idPosicion === item.entry.idPosicion) continue;
       await tx.palletPosicion.update({ where: { idPallet: item.id }, data: { idPosicion: position.idPosicion } });
@@ -147,6 +166,14 @@ export async function palletOperation(actorId: number, operation:
     }
     return { guardado: true, ...dispatchSummary };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
+}
+
+export async function listarNotasCalidad(idPallet: number) {
+  const pallet = await prisma.pallet.findUnique({
+    where: { idPallet }, select: { notasCalidad: { select: { contenido: true }, orderBy: [{ fecha: 'desc' }, { idNota: 'desc' }] } },
+  });
+  if (!pallet) throw new PalletOperationError('El pallet ya no existe.', 404);
+  return pallet.notasCalidad.map(nota => nota.contenido);
 }
 
 // Las notas pertenecen al pallet, aunque haya salido de la cámara.

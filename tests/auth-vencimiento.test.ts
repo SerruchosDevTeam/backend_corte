@@ -4,6 +4,19 @@ import jwt from 'jsonwebtoken';
 import { requireAuth } from '../src/middlewares/auth.middleware';
 import { prisma } from '../src/lib/prisma';
 import { getWarehouseGrid } from '../src/services/warehouse.service';
+import palletsRouter from '../src/routes/pallets';
+import warehousesRouter from '../src/routes/warehouses';
+
+test('las rutas de cámara e ingresos rechazan solicitudes sin sesión antes de consultar datos', async () => {
+  for (const [router, method, url] of [
+    [palletsRouter, 'GET', '/lista'], [palletsRouter, 'POST', '/'], [palletsRouter, 'GET', '/1/notas'],
+    [warehousesRouter, 'GET', '/main/grid'], [warehousesRouter, 'GET', '/1/grid'],
+  ] as const) {
+    const response = { code: 200, status(code: number) { this.code = code; return this; }, json(body: any) { assert.equal(body.success, false); return this; } };
+    router({ method, url, headers: {} } as any, response as any, () => assert.fail('No debe continuar sin token'));
+    assert.equal(response.code, 401);
+  }
+});
 
 test('CP-AUTH-05: token firmado vencido devuelve 401 y no ejecuta la operación protegida', async () => {
   const secret = process.env.JWT_SECRET || 'corte_jwt_secret_key_2024_secure';

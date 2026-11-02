@@ -60,7 +60,11 @@ test('inventario vacío distingue ubicaciones sin configurar; usuario inactivo n
 });
 
 test('el endpoint de inventario exige autenticación antes del controlador', () => {
-  const layer = (warehousesRouter as any).stack.find((entry: any) => entry.route?.path === '/inventory');
+  const stack = (warehousesRouter as any).stack;
+  const routeIndex = stack.findIndex((entry: any) => entry.route?.path === '/inventory');
+  const layer = stack[routeIndex];
   assert.ok(layer.route.methods.get);
-  assert.equal(layer.route.stack[0].handle, requireAuth);
+  const routerAuthIndex = stack.findIndex((entry: any) => !entry.route && entry.handle === requireAuth);
+  const routeAuth = layer.route.stack[0].handle === requireAuth;
+  assert.ok(routeAuth || (routerAuthIndex !== -1 && routerAuthIndex < routeIndex));
 });

@@ -19,7 +19,8 @@ export async function listCervezas(activeOnly = false) {
     prisma.tipoCerveza.findMany({ where: activeOnly ? { activo: true } : undefined, orderBy: { nombreCerveza: 'asc' } }),
     prisma.parametro.findMany({ where: { clave: { startsWith: colorPrefix } } }),
   ]);
-  return rows.map(row => ({ ...row, color: colors.find(c => c.clave === `${colorPrefix}${row.idCerveza}`)?.valor ?? defaultColor(row.nombreCerveza) }));
+  const palette = new Map(colors.map(c => [c.clave, c.valor]));
+  return rows.map(row => ({ ...row, color: palette.get(`${colorPrefix}${row.idCerveza}`) ?? defaultColor(row.nombreCerveza) }));
 }
 export async function listColoresCervezas() {
   return (await listCervezas()).map(({ nombreCerveza, color }) => ({ nombreCerveza, color }));

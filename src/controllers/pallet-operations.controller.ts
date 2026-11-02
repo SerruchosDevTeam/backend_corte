@@ -11,7 +11,7 @@ function failure(res: Response, error: unknown) {
 export const reorganizarPallets: RequestHandler = async (req, res) => {
   const data = reorganizarSchema.safeParse(req.body);
   if (!data.success) return sendError(res, 'Movimientos o posiciones inválidos.', 400);
-  try { return sendSuccess(res, await palletOperation(req.user!.idUsuario, { kind: 'move', moves: data.data.movimientos, expected: data.data.esperado })); }
+  try { return sendSuccess(res, await palletOperation(req.user!.idUsuario, { kind: 'layout', moves: data.data.movimientos, expected: data.data.esperado })); }
   catch (error) { return failure(res, error); }
 };
 export const despacharVariosPallets: RequestHandler = async (req, res) => {

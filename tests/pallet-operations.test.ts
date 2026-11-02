@@ -140,6 +140,22 @@ test('reorganización conserva movimientos repetidos, compacta e inserta niveles
   assert.equal(mock.state().entries.find(p => p.idPallet === 2)!.idPosicion, 31);
   assert.equal(mock.state().entries.find(p => p.idPallet === 3)!.idPosicion, 41);
 });
+test('HU12-CP-03: la distribución final permite intercambiar celdas llenas y guarda un movimiento por pallet', async () => {
+  const mock = database();
+  const expected = [{ id: 1, posicion: loc(3) }, { id: 2, posicion: loc(3, 2) }, { id: 3, posicion: loc(4) }];
+  await palletOperation(5, { kind: 'layout', moves: [{ id: 1, posicion: loc(4) }, { id: 2, posicion: loc(4, 2) }, { id: 3, posicion: loc(3) }], expected }, mock.db);
+  assert.deepEqual(mock.state().entries.filter(e => e.pallet.estado === 'EN_CAMARA').map(e => [e.idPallet, e.idPosicion]), [[1, 41], [2, 42], [3, 31]]);
+  assert.equal(mock.state().movements.length, 3);
+});
+
+test('HU12-CP-03: la distribución final rechaza llenar de más, niveles repetidos y zonas ajenas sin escribir', async () => {
+  const mock = database();
+  const expected = [{ id: 1, posicion: loc(3) }, { id: 2, posicion: loc(3, 2) }, { id: 3, posicion: loc(4) }];
+  await assert.rejects(palletOperation(5, { kind: 'layout', moves: [{ id: 1, posicion: loc(4) }, { id: 2, posicion: loc(4) }], expected }, mock.db), /mismo nivel/);
+  await assert.rejects(palletOperation(5, { kind: 'layout', moves: [{ id: 1, posicion: loc(0) }], expected }, mock.db), /zona/);
+  assert.equal(mock.state().movements.length, 0);
+});
+
 test('reorganización ignora posiciones antiguas de pallets que ya salieron de cámara', async () => {
   const mock = database(true);
   const staleBefore = mock.state().entries.filter(p => p.pallet.estado === 'EN_CAMION').map(p => [p.idPallet, p.idPosicion]);

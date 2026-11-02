@@ -164,8 +164,9 @@ Este alcance exige que todos estén disponibles en Cámara, Patio o Bodega 2; se
 verifican las revisiones y las reglas de envase de cada posición antes de guardar.
 La cantidad se sincroniza con `pallet_posicion` en la misma
 transacción; una nota se añade en `nota_calidad` por cada pallet afectado. Los movimientos de cámara
-siguen usando `POST /api/pallets/reorganizar`, con validación de ocupación,
-apilamiento, permisos y cambios concurrentes. Las fotos continúan sin persistencia.
+siguen usando `POST /api/pallets/reorganizar`, que recibe la posición final de cada
+pallet que cambió y valida la distribución resultante: ocupación, apilamiento,
+permisos y cambios concurrentes. Los pasos intermedios no se envían ni se guardan. Las fotos continúan sin persistencia.
 
 La fecha de envase individual se conserva temporalmente en `auditoria`, con
 `entidad = 'pallet'`, `accion = 'FECHA_ENVASADO'`, `id_entidad` igual al ID del
@@ -201,3 +202,24 @@ Verificación MySQL (datos temporales revertidos al finalizar):
 ```sh
 RUN_DB_TESTS=1 node --import tsx --test tests/pallet-edit-db.test.ts tests/pallet-operations-db.test.ts
 ```
+
+### HU-07 — Inventario completo
+
+`GET /api/warehouses/inventory` requiere un JWT y una cuenta activa. Reúne los
+pallets con posición actual en bodegas de tipo `CAMARA_FRIO_1`, `PATIO` y
+`CAMARA_FRIO_2`, sin asumir IDs fijos. Los despachos sin posición actual siguen
+consultándose en el historial de movimientos.
+
+La respuesta estándar contiene `data.warehouses` (ID, nombre y tipo de las bodegas
+configuradas) y `data.rows`. Cada fila incluye ID de pallet, lote, cerveza, nombre
+completo y estado del envase, saldo en ubicación, estado del pallet, ID/nombre/tipo
+de bodega, posición, `fechaEnvasado`, `fechaIngreso` y `vencimiento`. Las tres fechas
+se envían como `YYYY-MM-DD`, respetando las columnas DATE de MySQL.
+
+El frontend combina los filtros sobre esta lista. El endpoint no modifica
+existencias, no crea ubicaciones y no cambia los contratos de inventarios por
+ubicación ni la grilla de cámara. No requiere migraciones ni ejecutar el seed.
+
+El PR del backend debe integrarse antes del frontend de HU-07. El PO revisa e
+integra los cambios a `main`; la definición y ejecución posterior de casos de
+prueba corresponde al QA del equipo.

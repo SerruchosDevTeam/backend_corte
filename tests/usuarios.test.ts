@@ -8,7 +8,7 @@ import router from '../src/routes/usuarios';
 // Prueba los controladores sin escribir en la base de datos real.
 test('crear y editar usuarios: datos, contraseñas y errores', async () => {
   const db = prisma.usuario;
-  const originals = { findMany: db.findMany, findUnique: db.findUnique, create: db.create, update: db.update, findTipo: prisma.tipoUsuario.findFirst, transaction: prisma.$transaction };
+  const originals = { findMany: db.findMany, findFirst: db.findFirst, findUnique: db.findUnique, create: db.create, update: db.update, findTipo: prisma.tipoUsuario.findFirst, transaction: prisma.$transaction };
   const handler = (method: string, path: string) => (router as any).stack.find((layer: any) => layer.route?.path === path && layer.route.methods[method]).route.stack[0].handle;
   const call = async (method: string, path: string, body: unknown, id = '2', actor = 1) => {
     const res: any = { code: 200, status(code: number) { this.code = code; return this; }, json(body: unknown) { this.body = body; return this; } };
@@ -22,6 +22,7 @@ test('crear y editar usuarios: datos, contraseñas y errores', async () => {
   try {
     prisma.$transaction = (async (operation: any) => operation(prisma)) as any;
     db.findMany = (async () => []) as any;
+    db.findFirst = (async () => null) as any;
     db.findUnique = (async () => record) as any;
     prisma.tipoUsuario.findFirst = (async () => ({ idTipoUsuario: 3 })) as any;
     db.create = db.update = (async ({ data }: any) => { writes++; saved = data; return { ...record, ...data }; }) as any;
@@ -44,9 +45,14 @@ test('crear y editar usuarios: datos, contraseñas y errores', async () => {
     const beforeInvalid = writes;
     res = await call('put', '/:id', { ...form, correo: 'incorrecto', estado: true });
     assert.equal(res.code, 400);
-    db.findMany = (async () => [{ rut: '12.345.678-9' }]) as any;
-    res = await call('put', '/:id', { ...form, estado: true });
-    assert.equal(res.code, 409);
+    for (const rut of ['12.345.678-9', '12.345.6789', '12345678-9', '123456789']) {
+      db.findMany = (async ({ where, select }: any) => {
+        assert.equal(where?.idUsuario.not, 2); assert.deepEqual(select, { rut: true });
+        return [{ rut }];
+      }) as any;
+      res = await call('put', '/:id', { ...form, estado: true });
+      assert.equal(res.code, 409);
+    }
     assert.equal(writes, beforeInvalid);
     db.findMany = (async () => []) as any;
     db.update = (async () => { throw new Prisma.PrismaClientKnownRequestError('duplicate', { code: 'P2002', clientVersion: '5.22.0' }); }) as any;
@@ -56,7 +62,7 @@ test('crear y editar usuarios: datos, contraseñas y errores', async () => {
     res = await call('get', '/:id', undefined);
     assert.equal(res.code, 404);
   } finally {
-    Object.assign(db, { findMany: originals.findMany, findUnique: originals.findUnique, create: originals.create, update: originals.update });
+    Object.assign(db, { findMany: originals.findMany, findFirst: originals.findFirst, findUnique: originals.findUnique, create: originals.create, update: originals.update });
     prisma.tipoUsuario.findFirst = originals.findTipo;
     prisma.$transaction = originals.transaction;
     await prisma.$disconnect();

@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { sendSuccess, sendError } from '../lib/apiResponse';
 import { checkHealth } from '../services/health.service';
 
-export const getHealth = async (req: Request, res: Response) => {
+export const getHealth = async (_req: Request, res: Response) => {
   try {
     return sendSuccess(res, await checkHealth());
   } catch (error) {

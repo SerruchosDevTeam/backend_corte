@@ -1,7 +1,7 @@
 import { RequestHandler, Response } from 'express';
 import { sendError, sendSuccess } from '../lib/apiResponse';
 import { prismaErrorCode } from '../lib/service-error';
-import { agregarNotaCalidad, palletOperation, PalletOperationError } from '../services/pallet-operations.service';
+import { listarNotasCalidad as leerNotas, agregarNotaCalidad, palletOperation, PalletOperationError } from '../services/pallet-operations.service';
 import { notaCalidadSchema, palletIdSchema, reorganizarSchema, updatePalletSchema, dispatchManySchema, dispatchSchema } from '../schemas/pallet-operations.schema';
 function failure(res: Response, error: unknown) {
   if (error instanceof PalletOperationError) return sendError(res, error.message, error.status);
@@ -40,5 +40,12 @@ export const guardarNotaCalidad: RequestHandler = async (req, res) => {
   const data = notaCalidadSchema.safeParse(req.body);
   if (!id.success || !data.success) return sendError(res, 'Indica un pallet válido y una nota de entre 1 y 2000 caracteres.', 400);
   try { return sendSuccess(res, await agregarNotaCalidad(req.user!.idUsuario, id.data, data.data.nota), 201); }
+  catch (error) { return failure(res, error); }
+};
+
+export const listarNotasCalidad: RequestHandler = async (req, res) => {
+  const id = palletIdSchema.safeParse(Number(req.params.id));
+  if (!id.success) return sendError(res, 'Indica un pallet válido.', 400);
+  try { return sendSuccess(res, await leerNotas(id.data)); }
   catch (error) { return failure(res, error); }
 };

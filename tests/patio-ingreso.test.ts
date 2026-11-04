@@ -4,8 +4,9 @@ import { Prisma } from '@prisma/client';
 import { createPatioIngreso } from '../src/services/patio-ingreso.service';
 import { patioIngresoSchema } from '../src/schemas/patio-ingreso.schema';
 
+const anio = new Intl.DateTimeFormat('en-US', { year: '2-digit', timeZone: 'America/Santiago' }).format(new Date());
 const input = {
-  codigoLote: '26-501', idCerveza: 4, envase: 'Barril' as const,
+  codigoLote: `${anio}-501`, idCerveza: 4, envase: 'Barril' as const,
   cantidad: 32, numeroPallets: 5, fechaEnvasado: '2026-10-20T12:00:00.000Z',
   notaCalidad: 'Lote revisado',
 };
@@ -20,6 +21,7 @@ test('ingreso de Patio: crea cinco pallets del mismo lote y cinco filas visibles
       create: async ({ data }: any) => { (writes.pallets ??= []).push(data); return { idPallet: nextId++ }; },
     },
     palletPosicion: { createMany: async ({ data }: any) => { writes.positions = data; } },
+    auditoria: { createMany: async ({ data }: any) => { writes.activity = data; } },
     notaCalidad: { createMany: async ({ data }: any) => { writes.notes = data; } },
   };
   const db = {
@@ -33,7 +35,7 @@ test('ingreso de Patio: crea cinco pallets del mismo lote y cinco filas visibles
   assert.equal(result.rows.length, 5);
   assert.deepEqual(result.rows.map(row => row.id), [101, 102, 103, 104, 105]);
   for (const row of result.rows) {
-    assert.equal(row.lote, '26-501'); assert.equal(row.cerveza, 'Stout');
+    assert.equal(row.lote, input.codigoLote); assert.equal(row.cerveza, 'Stout');
     assert.equal(row.envase, 'Barril Euro 30L'); assert.equal(row.cantidad, 32);
     assert.equal(row.estado, 'PATIO'); assert.equal(row.fechaEnvasado, input.fechaEnvasado);
   }
@@ -42,6 +44,9 @@ test('ingreso de Patio: crea cinco pallets del mismo lote y cinco filas visibles
   assert.equal(writes.positions.length, 5);
   assert.deepEqual(writes.positions.map((position: any) => position.idPallet), [101, 102, 103, 104, 105]);
   assert.ok(writes.positions.every((position: any) => position.idPosicion === 8));
+  assert.deepEqual(writes.activity.map((entry: any) => entry.idEntidad), [101, 102, 103, 104, 105]);
+  assert.ok(writes.activity.every((entry: any) => entry.accion === 'INGRESO_PATIO' && entry.idUsuario === 7 &&
+    JSON.parse(entry.detalle).cantidad === 32));
   assert.equal(writes.notes.length, 5);
   assert.ok(writes.notes.every((note: any) => note.idUsuario === 7 && note.contenido === 'Lote revisado'));
   assert.equal('fotos' in writes.lote, false);
@@ -51,6 +56,7 @@ test('ingreso de Patio: reutiliza un lote existente en Patio o Cámara sin vincu
   const productionDate = new Date('2026-09-20T00:00:00.000Z');
   const created: any[] = [];
   const positions: any[] = [];
+  const activity: any[] = [];
   const notes: any[] = [];
   let nextId = 201;
   const tx = {
@@ -58,6 +64,7 @@ test('ingreso de Patio: reutiliza un lote existente en Patio o Cámara sin vincu
     posicion: { upsert: async () => ({ idPosicion: 8 }) },
     pallet: { create: async ({ data }: any) => { created.push(data); return { idPallet: nextId++ }; } },
     palletPosicion: { createMany: async ({ data }: any) => { positions.push(...data); } },
+    auditoria: { createMany: async ({ data }: any) => { activity.push(...data); } },
     notaCalidad: { createMany: async ({ data }: any) => { notes.push(...data); } },
   };
   const db = {
@@ -71,6 +78,7 @@ test('ingreso de Patio: reutiliza un lote existente en Patio o Cámara sin vincu
   assert.ok(result.rows.every(row => row.fechaEnvasado === productionDate.toISOString()));
   assert.ok(result.rows.every(row => row.vencimiento === '2027-03-19T00:00:00.000Z'));
   assert.deepEqual(positions.map(position => position.idPallet), [201, 202]);
+  assert.deepEqual(activity.map(entry => entry.idEntidad), [201, 202]);
   assert.deepEqual(notes.map(note => note.idPallet), [201, 202]);
   assert.equal(created.length, 2);
   assert.ok(created.every(pallet => pallet.idLote === 17 && pallet.idEnvase === 2));
@@ -93,11 +101,16 @@ test('ingreso de Patio: rechaza otra cerveza para el mismo lote sin crear pallet
 
 test('ingreso de Patio: acepta datos sin imágenes y rechaza fotos en la solicitud', () => {
   assert.equal(patioIngresoSchema.safeParse(input).success, true);
+  assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `${anio}-001` }).success, true);
+  assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `${anio}-999` }).success, true);
   for (const bad of [
     { ...input, numeroPallets: 0 },
     { ...input, cantidad: 61 },
     { ...input, fotos: ['data:image/png;base64,aGVsbG8='] },
     { ...input, fotos: [] },
+    ...[`${anio}-000`, `${anio}-A01`, `${anio}-01A`, `${anio}-12`, `${anio}-1000`,
+      `${anio}501`, ` ${anio}-501`, `${String((Number(anio) + 99) % 100).padStart(2, '0')}-501`]
+      .map(codigoLote => ({ ...input, codigoLote })),
   ]) assert.equal(patioIngresoSchema.safeParse(bad).success, false);
 });
 

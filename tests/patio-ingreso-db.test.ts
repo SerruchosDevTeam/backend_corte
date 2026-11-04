@@ -9,9 +9,15 @@ import { createPatioIngreso } from '../src/services/patio-ingreso.service';
 test('MySQL: cinco pallets de Patio se guardan juntos y la prueba revierte sus escrituras',
   { skip: process.env.RUN_DB_TESTS !== '1' }, async () => {
     const rollback = new Error('ROLLBACK_VERIFICACION');
-    const codigoLote = `QA-PATIO-${Date.now()}`;
+    const prefijo = `${new Intl.DateTimeFormat('en-US', { year: '2-digit', timeZone: 'America/Santiago' }).format(new Date())}-`;
+    let codigoLote = '';
     try {
       await assert.rejects(prisma.$transaction(async tx => {
+        const existentes = await tx.lote.findMany({ where: { codigoLote: { startsWith: prefijo } }, select: { codigoLote: true } });
+        const ocupados = new Set(existentes.map(lote => lote.codigoLote));
+        codigoLote = Array.from({ length: 999 }, (_, index) => `${prefijo}${String(index + 1).padStart(3, '0')}`)
+          .find(codigo => !ocupados.has(codigo)) ?? '';
+        assert.ok(codigoLote, 'No queda un ID de lote libre para la prueba.');
         const [actor, cerveza, envases] = await Promise.all([
           tx.usuario.findFirst({ where: { estado: true } }),
           tx.tipoCerveza.findFirst({ where: { activo: true } }),
@@ -35,6 +41,7 @@ test('MySQL: cinco pallets de Patio se guardan juntos y la prueba revierte sus e
         assert.ok(lote);
         assert.equal('fotos' in lote, false);
         assert.equal(await tx.palletPosicion.count({ where: { idPallet: { in: ids } } }), 5);
+        assert.equal(await tx.auditoria.count({ where: { entidad: 'pallet', accion: 'INGRESO_PATIO', idEntidad: { in: ids } } }), 5);
         assert.equal(await tx.notaCalidad.count({ where: { idPallet: { in: ids } } }), 5);
         const second = await createPatioIngreso(actor.idUsuario, {
           codigoLote, idCerveza: cerveza.idCerveza, envase: 'Barril',
@@ -47,6 +54,7 @@ test('MySQL: cinco pallets de Patio se guardan juntos y la prueba revierte sus e
         assert.equal(await tx.pallet.count({ where: { idLote: lote.idLote } }), 7);
         assert.ok(second.rows.every(row => row.fechaEnvasado.slice(0, 10) === lote.fechaProducida.toISOString().slice(0, 10)));
         assert.equal(await tx.palletPosicion.count({ where: { idPallet: { in: secondIds } } }), 2);
+        assert.equal(await tx.auditoria.count({ where: { entidad: 'pallet', accion: 'INGRESO_PATIO', idEntidad: { in: secondIds } } }), 2);
         assert.equal(await tx.notaCalidad.count({ where: { idPallet: { in: secondIds } } }), 2);
         throw rollback;
       }, { timeout: 20000 }), error => error === rollback);

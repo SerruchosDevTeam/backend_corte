@@ -57,6 +57,10 @@ export async function createPatioIngreso(actorId: number, raw: unknown, db: Pris
         idPallet: pallet.idPallet, idPosicion: posicion.idPosicion,
         cantidad: input.cantidad, fechaIngreso,
       })) });
+      await tx.auditoria.createMany({ data: pallets.map(pallet => ({
+        idUsuario: actorId, idEntidad: pallet.idPallet, entidad: 'pallet', accion: 'INGRESO_PATIO', fechaHora: fechaIngreso,
+        detalle: JSON.stringify({ lote: lote.codigoLote, estilo: cerveza.nombreCerveza, envase: envase.nombreEnvase, cantidad: input.cantidad }),
+      })) });
       if (input.notaCalidad) await tx.notaCalidad.createMany({ data: pallets.map(pallet => ({
         idPallet: pallet.idPallet, idUsuario: actorId, fecha: fechaIngreso, contenido: input.notaCalidad,
       })) });

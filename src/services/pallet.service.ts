@@ -1,6 +1,9 @@
 import type { PrismaClient } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { Prisma } from '@prisma/client';
 import { ServiceError } from '../lib/service-error';
+import { mapEnvaseToFrontend } from '../lib/mappers';
+import { validarDestino } from './pallet-operations.service';
 
 export interface CreatePalletInput {
   cantidadCajas: number | string;
@@ -9,6 +12,7 @@ export interface CreatePalletInput {
   estilo: string;
   envase: string;
   posicion: { row: number | string; col: number | string; nivel?: number | string };
+  notaCalidad?: string;
 }
 
 function calcularEstadoFifo(fechaVencimiento: Date): 'Crítico' | 'Preventivo' | 'Óptimo' {
@@ -58,21 +62,26 @@ export async function listIngresos() {
   return ingresosFormateados;
 }
 
-export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProducida, estilo, envase, posicion }: CreatePalletInput, db: PrismaClient = prisma) {
+export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProducida, estilo, envase, posicion, notaCalidad }: CreatePalletInput, actorId?: number, db: PrismaClient = prisma) {
   const cantidad = Number(cantidadCajas);
   const formatoNumerico = typeof cantidadCajas === 'number' || typeof cantidadCajas === 'string' && /^\d+$/.test(cantidadCajas);
   if (!formatoNumerico || !Number.isInteger(cantidad) || cantidad < 1 || cantidad > 60) throw new ServiceError('La cantidad debe ser un entero entre 1 y 60.', 400);
-  const codigoLote = String(codigoLoteNuevo ?? '').trim();
-  if (!codigoLote || codigoLote.length > 50) throw new ServiceError('El ID del lote debe tener entre 1 y 50 caracteres.', 400);
+  if (!actorId) throw new ServiceError('Inicie sesión para registrar un ingreso.', 401);
+  const row = Number(posicion?.row), col = Number(posicion?.col), nivel = Number(posicion?.nivel ?? 1);
   const fechaProducidaDate = new Date(fechaProducida);
-  if (Number.isNaN(fechaProducidaDate.getTime())) throw new ServiceError('La fecha de envasado no es válida.', 400);
+  if (![row, col, nivel].every(Number.isInteger) || !Number.isFinite(fechaProducidaDate.getTime()) || typeof codigoLoteNuevo !== 'string' || !codigoLoteNuevo.trim() || codigoLoteNuevo.length > 50 || (notaCalidad !== undefined && (typeof notaCalidad !== 'string' || notaCalidad.length > 2000))) {
+    throw new ServiceError('Revise el lote, la fecha, la posición y la nota del ingreso.', 400);
+  }
   const normalizar = (valor: string) => valor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const nombreEstilo = normalizar(String(estilo));
   const nombreEnvase = normalizar(String(envase));
+  if (nombreEnvase !== 'lata' && nombreEnvase !== 'barril') throw new ServiceError('Tipo de envase inválido.', 400);
 
-  const cerveza = await db.tipoCerveza.findMany({ where: { activo: true } });
+  const [cerveza, envases] = await Promise.all([
+    db.tipoCerveza.findMany({ where: { activo: true }, select: { idCerveza: true, nombreCerveza: true, vidaUtil: true } }),
+    db.tipoEnvase.findMany({ where: { activo: true }, select: { idEnvase: true, nombreEnvase: true } }),
+  ]);
   const cervezaEncontrada = cerveza.find(c => normalizar(c.nombreCerveza) === nombreEstilo);
-  const envases = await db.tipoEnvase.findMany({ where: { activo: true } });
   const envaseEncontrado = envases.find(e => {
     const nombre = normalizar(e.nombreEnvase);
     return nombreEnvase === 'lata'
@@ -84,36 +93,29 @@ export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProduc
     throw new ServiceError('Estilo o tipo de envase no encontrado', 400);
   }
 
-  const fila = ['A', 'B', 'C', 'D'][Number(posicion.row)];
-  const row = Number(posicion.row);
-  const col = Number(posicion.col);
-  const extraInferior = row === 3 && (col === 2 || (col === 1 && nombreEnvase === 'lata'));
-  const esZonaValida = row >= 0 && row < 4 && (
-    col === 3 ||
-    extraInferior ||
-    (row < 3 && nombreEnvase === 'lata' && col >= 0 && col <= 2) ||
-    (row < 3 && nombreEnvase !== 'lata' && col >= 4 && col <= 5)
-  );
-  if (!fila || !esZonaValida) throw new ServiceError('El envase no corresponde a esa zona.', 400);
+  const fila = ['A', 'B', 'C', 'D'][row];
+  if (!fila || col < 0 || col > 5 || nivel < 1 || nivel > 4) throw new ServiceError('La posición no es válida.', 400);
   const columna = String(col + 1);
-  const nivel = Number(posicion.nivel ?? 1);
   if (nombreEnvase === 'lata' && nivel !== 1) {
     throw new ServiceError('Las latas solo pueden ocupar el primer nivel.', 400);
   }
-  const bodegaPrincipal = await db.bodega.findFirst({
-    where: { tipo: 'CAMARA_FRIO_1' },
-    select: { idBodega: true },
-  });
-
-  const posicionEncontrada = bodegaPrincipal ? await db.posicion.findFirst({
-    where: { idBodega: bodegaPrincipal.idBodega, fila, columna, nivel },
-  }) : null;
-
-  if (!posicionEncontrada) {
-    throw new ServiceError('La posición seleccionada no existe', 400);
-  }
+  const codigoLote = codigoLoteNuevo.trim();
 
   const nuevoPallet = await db.$transaction(async (tx) => {
+    const actor = await tx.usuario.findUnique({ where: { idUsuario: actorId }, select: { estado: true } });
+    if (!actor?.estado) throw new ServiceError('La cuenta no está activa.', 403);
+    const bodega = await tx.bodega.findFirst({ where: { tipo: 'CAMARA_FRIO_1' }, select: { idBodega: true } });
+    if (!bodega) throw new ServiceError('Cámara principal no encontrada.', 404);
+    const celda = { idBodega: bodega.idBodega, fila, columna };
+    const posiciones = await tx.posicion.findMany({ where: celda });
+    const ocupados = await tx.palletPosicion.findMany({
+      where: { posicion: celda }, include: { posicion: true, pallet: { include: { tipoEnvase: true } } }, orderBy: { posicion: { nivel: 'asc' } },
+    });
+    validarDestino(nombreEnvase === 'lata', { row, col, nivel }, ocupados.map(p => ({ lata: mapEnvaseToFrontend(p.pallet.tipoEnvase.nombreEnvase) === 'Lata', nivel: p.posicion.nivel })), posiciones.length);
+    const porNivel = new Map(posiciones.map(p => [p.nivel, p.idPosicion]));
+    const idPosicion = porNivel.get(nivel);
+    if (idPosicion === undefined) throw new ServiceError('La posición seleccionada no existe.', 400);
+    // Un lote existente conserva su cerveza y fecha de envasado; el envase puede cambiar por pallet.
     const lote = await tx.lote.upsert({
       where: { codigoLote },
       update: {},
@@ -124,30 +126,41 @@ export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProduc
     }
     const fechaVencimiento = new Date(lote.fechaProducida);
     fechaVencimiento.setUTCDate(fechaVencimiento.getUTCDate() + cervezaEncontrada.vidaUtil);
-    const fechaIngreso = new Date();
+    const ahora = new Date();
+    const movimientos: Prisma.MovimientoCreateManyInput[] = [];
+    for (const ocupado of ocupados.slice().reverse()) {
+      if (ocupado.posicion.nivel < nivel) continue;
+      const destino = porNivel.get(ocupado.posicion.nivel + 1);
+      if (destino === undefined) throw new ServiceError('No hay espacio para desplazar la torre.', 409);
+      await tx.palletPosicion.update({ where: { idPallet: ocupado.idPallet }, data: { idPosicion: destino } });
+      movimientos.push({ idUsuario: actorId, idPallet: ocupado.idPallet, idPosicionOrigen: ocupado.idPosicion, idPosicionDestino: destino, fechaMovimiento: ahora, cantidad: ocupado.cantidad });
+    }
     const pallet = await tx.pallet.create({
       data: {
-        idLote: lote.idLote,
-        idEnvase: envaseEncontrado.idEnvase,
         cantidadProductos: cantidad,
         fechaVencimiento,
-        fechaCreacion: fechaIngreso,
-        fechaIngreso,
+        fechaCreacion: ahora,
+        fechaIngreso: ahora,
         estado: 'EN_CAMARA',
+        tipoEnvase: { connect: { idEnvase: envaseEncontrado.idEnvase } },
+        lote: { connect: { idLote: lote.idLote } },
       },
     });
 
     await tx.palletPosicion.create({
       data: {
         idPallet: pallet.idPallet,
-        idPosicion: posicionEncontrada.idPosicion,
+        idPosicion,
         cantidad,
-        fechaIngreso,
+        fechaIngreso: ahora,
       },
     });
+    if (notaCalidad?.trim()) await tx.notaCalidad.create({ data: { idPallet: pallet.idPallet, idUsuario: actorId, fecha: ahora, contenido: notaCalidad.trim() } });
+    movimientos.push({ idUsuario: actorId, idPallet: pallet.idPallet, idPosicionDestino: idPosicion, fechaMovimiento: ahora, cantidad });
+    await tx.movimiento.createMany({ data: movimientos });
 
     return pallet;
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   return nuevoPallet;
 

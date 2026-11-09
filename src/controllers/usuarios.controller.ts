@@ -5,7 +5,7 @@ import { UserChangeError } from '../services/user-state.service';
 import { createSchema, updateSchema, estadoSchema } from '../schemas/usuarios.schema';
 import * as usuariosService from '../services/usuarios.service';
 
-export const listUsuarios: RequestHandler = async (req, res) => {
+export const listUsuarios: RequestHandler = async (_req, res) => {
   try {
     return sendSuccess(res, await usuariosService.listUsuarios());
   } catch (error) {

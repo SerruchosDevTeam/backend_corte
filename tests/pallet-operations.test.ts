@@ -18,9 +18,12 @@ function database() {
     const result = await callback({
       usuario: { findUnique: async () => ({ estado: active, tipoUsuario: { nombreTipo: role } }) },
       bodega: { findFirst: async () => ({ idBodega: 1 }) },
-      posicion: { findMany: async () => positions },
+      posicion: { findMany: async ({ where }: any) => positions.filter(p => !where.OR || where.OR.some((c: any) => c.fila === p.fila && c.columna === p.columna)) },
       palletPosicion: {
-        findMany: async () => structuredClone(draft.entries),
+        findMany: async ({ where }: any) => structuredClone(draft.entries.filter(e =>
+          (!where.idPallet || where.idPallet.in.includes(e.idPallet)) &&
+          (!where.posicion.OR || where.posicion.OR.some((c: any) => c.fila === e.posicion.fila && c.columna === e.posicion.columna))
+        )),
         delete: async ({ where }: any) => { draft.entries = draft.entries.filter(e => e.idPallet !== where.idPallet); },
         update: async ({ where, data }: any) => { const entry = draft.entries.find(e => e.idPallet === where.idPallet)!; Object.assign(entry, data); if (data.idPosicion !== undefined) entry.posicion = positions.find(p => p.idPosicion === data.idPosicion)!; },
       },

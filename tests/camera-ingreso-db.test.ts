@@ -20,19 +20,19 @@ test('Cámara: pallets de lata y barril comparten lote, cerveza y envasado',
         const posicionBarril = camara && await tx.posicion.findFirst({ where: {
           idBodega: camara.idBodega, fila: 'A', columna: '5', nivel: 1,
         } });
-        assert.ok(cervezas.length >= 2 && lata && barril && posicion && posicionBarril);
+        const actor = await tx.usuario.findFirst({ where: { estado: true } });
+        assert.ok(cervezas.length >= 2 && lata && barril && posicion && posicionBarril && actor);
         const client = {
           tipoCerveza: tx.tipoCerveza, tipoEnvase: tx.tipoEnvase,
-          bodega: tx.bodega, posicion: tx.posicion,
           $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
         } as any;
         const input = { cantidadCajas: 12, codigoLoteNuevo,
           fechaProducida: '2026-01-01T00:00:00.000Z', estilo: cervezas[0].nombreCerveza,
           envase: 'Lata', posicion: { row: 0, col: 0, nivel: 1 } };
-        const primero = await createPallet(input, client);
+        const primero = await createPallet(input, actor.idUsuario, client);
         const segundo = await createPallet({ ...input, cantidadCajas: 20,
           envase: 'Barril', posicion: { row: 0, col: 4, nivel: 1 },
-          fechaProducida: '2026-03-01T00:00:00.000Z' }, client);
+          fechaProducida: '2026-03-01T00:00:00.000Z' }, actor.idUsuario, client);
         assert.notEqual(primero.idPallet, segundo.idPallet);
         assert.equal(primero.idLote, segundo.idLote);
         assert.notEqual(primero.idEnvase, segundo.idEnvase);
@@ -43,7 +43,8 @@ test('Cámara: pallets de lata y barril comparten lote, cerveza y envasado',
         assert.equal(await tx.pallet.count({ where: { idLote: primero.idLote } }), 2);
         assert.equal(await tx.palletPosicion.count({ where: { pallet: { idLote: primero.idLote } } }), 2);
         assert.equal(primero.fechaVencimiento.toISOString(), segundo.fechaVencimiento.toISOString());
-        await assert.rejects(createPallet({ ...input, estilo: cervezas[1].nombreCerveza }, client),
+        // A1 ya está ocupada por el primer pallet: se usa una celda libre para llegar a la validación del lote.
+        await assert.rejects(createPallet({ ...input, estilo: cervezas[1].nombreCerveza, posicion: { row: 0, col: 1, nivel: 1 } }, actor.idUsuario, client),
           (error: any) => error.status === 409 && /cerveza/.test(error.message));
         assert.equal(await tx.pallet.count({ where: { idLote: primero.idLote } }), 2);
         throw rollback;

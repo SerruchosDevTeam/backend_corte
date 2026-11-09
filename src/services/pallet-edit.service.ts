@@ -27,6 +27,20 @@ const revision = (p: EditablePallet, fechas: Map<number, string>) => createHash(
 const revisionLote = (pallets: EditablePallet[], fechas: Map<number, string>) => createHash('sha256')
   .update(JSON.stringify(pallets.map(p => [p.idPallet, revision(p, fechas)]).sort((a, b) => Number(a[0]) - Number(b[0]))))
   .digest('hex');
+// Resume el antes y el después para el Registro de actividad. En una edición
+// de lote, un campo con valores distintos entre pallets se muestra como «varios».
+function cambiosEdicion(pallets: EditablePallet[], fechas: Map<number, string>, cerveza: string, envase: string,
+  input: { cantidad: number; fechaEnvasado: string }) {
+  const anterior = (values: (string | number)[]) => new Set(values).size === 1 ? String(values[0]) : 'varios';
+  const campos = [
+    ['Cerveza', anterior(pallets.map(p => p.lote.tipoCerveza.nombreCerveza)), cerveza],
+    ['Envase', anterior(pallets.map(p => p.tipoEnvase.nombreEnvase)), envase],
+    ['Cantidad', anterior(pallets.map(p => p.cantidadProductos)), String(input.cantidad)],
+    ['Fecha de envase', anterior(pallets.map(p => fechas.get(p.idPallet)!)), input.fechaEnvasado],
+  ];
+  return campos.filter(([, antes, despues]) => antes !== despues).map(([campo, antes, despues]) => ({ campo, antes, despues }));
+}
+
 const editable = (p: EditablePallet) => {
   const tipo = p.posicionActual?.posicion.bodega.tipo;
   return !!tipo && ['PATIO', 'CAMARA_FRIO_1', 'CAMARA_FRIO_2'].includes(tipo) &&
@@ -34,7 +48,7 @@ const editable = (p: EditablePallet) => {
 };
 
 async function load(tx: Prisma.TransactionClient, actorId: number, id: number) {
-  if (!(await palletPermissions(actorId, tx)).editar) throw new ServiceError('Solo Jefe de planta y Calidad pueden editar pallets.', 403);
+  if (!(await palletPermissions(actorId, tx)).editar) throw new ServiceError('Tu cargo no tiene permiso para editar pallets.', 403);
   const pallet = await tx.pallet.findUnique({ where: { idPallet: id }, include });
   if (!pallet) throw new ServiceError('El pallet no existe.', 404);
   if (!editable(pallet)) {
@@ -123,6 +137,16 @@ export async function editPallet(actorId: number, id: number, raw: unknown, clie
     const positions = await tx.palletPosicion.updateMany({ where: { idPallet: { in: ids } }, data: { cantidad: input.cantidad } });
     if (positions.count !== ids.length) throw new ServiceError('Cambió la ubicación de un pallet; vuelve a abrir la edición.', 409);
     if (input.nota) await tx.notaCalidad.createMany({ data: ids.map(idPallet => ({ idPallet, idUsuario: actorId, contenido: input.nota, fecha: new Date() })) });
+    const cambios = cambiosEdicion(palletsLote, fechas, cerveza.nombreCerveza, envase.nombreEnvase, input);
+    if (cambios.length || input.nota) {
+      await tx.auditoria.create({ data: {
+        idUsuario: actorId, idEntidad: pallet.idPallet, entidad: 'pallet', accion: 'EDITAR', fechaHora: new Date(),
+        detalle: JSON.stringify({
+          lote: pallet.lote.codigoLote, estilo: cerveza.nombreCerveza, envase: envase.nombreEnvase,
+          cantidad: input.cantidad, alcance: input.alcance, pallets: ids.length, cambios, nota: !!input.nota,
+        }),
+      } });
+    }
     return { guardado: true, ids };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });
 }

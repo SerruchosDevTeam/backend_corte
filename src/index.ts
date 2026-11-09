@@ -120,7 +120,6 @@ app.listen(PORT, () => {
     GET    /api/pallets/permisos                          Permisos de edición y reorganización
     GET    /api/pallets/:id/edicion                       Datos y catálogos para editar
     PUT    /api/pallets/:id/datos                         Guardar edición individual
-    POST   /api/pallets/:id/volver-patio                  Devolver un pallet de cámara a Patio
     DELETE /api/pallets/:id/patio                         Eliminar un pallet sin historial en Patio
     POST   /api/pallets/reorganizar                       Reorganizar pallets
     POST   /api/pallets/despachar-varios                  Despachar varios pallets

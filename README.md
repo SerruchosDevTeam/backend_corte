@@ -197,6 +197,20 @@ con los del lote y, si encuentra diferencias, se detiene sin borrar datos. Despu
 retira la relación y las columnas `id_cerveza_individual` y
 `fecha_envasado_individual`. No elimina pallets ni lotes.
 
+### Registro de actividad
+
+Cada edición guardada crea una fila en `auditoria` con `accion = 'EDITAR'`,
+`id_entidad` igual al pallet abierto y un `detalle` JSON con lote, cerveza,
+envase, cantidad, alcance, número de pallets y la lista de cambios
+(`campo`, `antes`, `despues`). En una edición de lote, un campo con valores
+distintos entre pallets se registra como `varios`. Si no cambia ningún campo
+ni se agrega una nota, no se registra nada.
+
+Eliminar un pallet de Patio guarda `ELIMINAR` con lote, cerveza, envase y
+cantidad. `GET /api/actividad` muestra `INGRESO_PATIO`, `EDITAR` y `ELIMINAR`
+como Ingreso, Edición y Eliminación. `FECHA_ENVASADO` y `PRESERVAR_*` son
+datos de apoyo y no aparecen en el Registro.
+
 Una revisión distinta devuelve 409 y exige volver a abrir el formulario. Los
 campos inválidos o un envase incompatible con la posición devuelven 400. Si falla
 cualquier escritura, la transacción completa se revierte.

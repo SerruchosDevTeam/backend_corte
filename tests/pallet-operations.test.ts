@@ -177,7 +177,7 @@ test('reorganización inválida revierte todo; cambios concurrentes y permisos s
   assert.deepEqual(mock.state(), before);
   await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4) }], expected: [] }, mock.db), /cambió/);
   mock.actor(true, 'Ayudante');
-  await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4) }] }, mock.db), /Solo Jefe de planta y Calidad/);
+  await assert.rejects(palletOperation(5, { kind: 'move', moves: [{ id: 1, posicion: loc(4) }] }, mock.db), /no tiene permiso para reorganizar/);
   mock.actor(false, 'Jefe de planta');
   await assert.rejects(palletOperation(5, { kind: 'dispatch', id: 1, destino: 'Cliente' }, mock.db), /no está activa/);
   assert.deepEqual(mock.state(), before);

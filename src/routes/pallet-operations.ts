@@ -2,13 +2,12 @@ import { Router } from 'express';
 import { listarNotasCalidad, guardarNotaCalidad, reorganizarPallets, despacharVariosPallets, despacharPallet, actualizarPallet } from '../controllers/pallet-operations.controller';
 
 import { permisosPallet, obtenerEdicion, guardarEdicion } from '../controllers/pallet-edit.controller';
-import { devolverPalletAPatio, eliminarPalletDePatio } from '../controllers/pallet-patio.controller';
+import { eliminarPalletDePatio } from '../controllers/pallet-patio.controller';
 
 const router = Router();
 router.get('/permisos', permisosPallet);
 router.get('/:id/edicion', obtenerEdicion);
 router.put('/:id/datos', guardarEdicion);
-router.post('/:id/volver-patio', devolverPalletAPatio);
 router.delete('/:id/patio', eliminarPalletDePatio);
 router.post('/reorganizar', reorganizarPallets);
 router.post('/despachar-varios', despacharVariosPallets);

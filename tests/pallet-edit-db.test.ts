@@ -45,6 +45,12 @@ test('HU-12 MySQL: edición individual y masiva, concurrencia y reglas de cámar
         assert.equal(saved.pallet.lote, lote.codigoLote);
         assert.equal(saved.pallet.estado, 'PATIO');
         assert.equal((await tx.palletPosicion.findUnique({ where: { idPallet: id } }))!.cantidad, 12);
+        const registro = await tx.auditoria.findFirstOrThrow({ where: { idEntidad: id, entidad: 'pallet', accion: 'EDITAR' } });
+        const edicion = JSON.parse(registro.detalle!);
+        assert.equal(registro.idUsuario, actor.idUsuario);
+        assert.deepEqual(edicion.cambios.map((c: any) => c.campo), ['Envase', 'Cantidad', 'Fecha de envase']);
+        assert.deepEqual(edicion.cambios.find((c: any) => c.campo === 'Cantidad'), { campo: 'Cantidad', antes: '20', despues: '12' });
+        assert.equal(edicion.nota, true);
         assert.deepEqual(await tx.pallet.findUnique({ where: { idPallet: sibling.idPallet } }), sibling);
         assert.equal((await getPalletEdit(actor.idUsuario, sibling.idPallet, client)).pallet.fechaEnvasado, '2026-01-01');
         assert.deepEqual(await tx.lote.findUnique({ where: { idLote: lote.idLote } }), lote);

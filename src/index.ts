@@ -110,6 +110,7 @@ app.listen(PORT, () => {
   Bodegas
     GET    /api/warehouses/inventory                      Consultar inventario de las tres ubicaciones
     GET    /api/warehouses/locations/:location/inventory  Consultar inventario por ubicación
+    GET    /api/warehouses/locations/patio/pallets/:id    Consultar detalles y notas de un pallet en Patio
     GET    /api/warehouses/main/grid                      Consultar la grilla de la cámara principal
     GET    /api/warehouses/:id/grid                       Consultar la grilla de una bodega
 

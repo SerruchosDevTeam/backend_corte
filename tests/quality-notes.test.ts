@@ -71,6 +71,7 @@ test('ingreso: inserta en una torre sin duplicar niveles y guarda nota y movimie
         update: async ({ where, data }: any) => { Object.assign(draft.entries.find(p => p.idPallet === where.idPallet)!, data, { posicion: posiciones[data.idPosicion - 1] }); },
         create: async ({ data }: any) => { draft.entries.push({ ...data, posicion: posiciones[data.idPosicion - 1], pallet: { tipoEnvase: { nombreEnvase: 'Barril Euro' } } }); },
       },
+      lote: { upsert: async ({ create }: any) => ({ idLote: 1, ...create }) },
       pallet: { create: async ({ data }: any) => { draft.pallets.push(data); return { idPallet: 9, ...data }; } },
       notaCalidad: { create: async ({ data }: any) => { if (failNote) throw new Error('Nota fallida'); draft.notes.push(data); } },
       movimiento: { createMany: async ({ data }: any) => { draft.movements.push(...data); } },

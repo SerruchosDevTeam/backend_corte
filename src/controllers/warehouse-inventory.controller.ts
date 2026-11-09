@@ -20,3 +20,13 @@ export async function getWarehouseInventory(req: Request, res: Response) {
     return sendError(res, 'No se pudo cargar el inventario de la ubicación.', 500);
   }
 }
+
+export async function getPatioPalletDetail(req: Request, res: Response) {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return sendError(res, 'ID de pallet inválido.', 400);
+  try { return sendSuccess(res, await inventoryService.getPatioPalletDetail(req.user!.idUsuario, id)); }
+  catch (error) {
+    if (error instanceof ServiceError) return sendError(res, error.message, error.status);
+    return sendError(res, 'No se pudieron cargar los detalles del pallet.', 500);
+  }
+}

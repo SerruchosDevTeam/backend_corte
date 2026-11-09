@@ -109,6 +109,46 @@ Pruebas: `node --import tsx --test tests/*.test.ts`.
 
 La grilla de cámara entrega `fechaIngreso` del pallet junto con `fechaVencimiento`, para ordenar la salida por vencimiento, ingreso e ID numérico.
 
+## HU-04 — Ingreso masivo a Patio
+
+`POST /api/warehouses/locations/patio/ingresos` requiere una sesión activa.
+Registra entre 1 y 999 pallets en un lote nuevo o existente, con el mismo envase
+y cantidad por pallet (1–60) dentro de cada ingreso. Si el lote ya existe en
+Patio o Cámara, conserva su cerveza y fecha de envasado; los pallets nuevos
+pueden tener otro envase y cantidad. El lote, los nuevos pallets, su ubicación
+en Patio y sus notas se guardan en una única transacción. Otra cerveza para el
+mismo ID devuelve 409; los datos inválidos devuelven 400. La respuesta contiene
+solo las filas de los pallets creados en ese ingreso.
+
+Las imágenes son una vista previa temporal en el frontend: no se envían ni se
+persisten. El contrato rechaza el campo `fotos`.
+
+`GET /api/warehouses/locations/patio/pallets/:id` devuelve los datos y notas de
+calidad del pallet indicado, ordenadas de la más reciente a la más antigua. Solo
+acepta pallets ubicados en Patio; requiere una sesión activa. Permite consultar
+la nota de cada pallet sin mezclarla con la de otros pallets del mismo lote.
+
+`POST /api/pallets` también permite ingresar otro pallet con un ID de lote ya
+registrado en Cámara o Patio. El pallet nuevo conserva la cerveza y la fecha de
+envasado del lote existente, pero puede tener otro envase y cantidad. Si la
+cerveza elegida no coincide, devuelve 409. No se requieren columnas nuevas.
+
+### Actualizar una instalación existente
+
+1. Desplegar el backend de HU-04 y regenerar Prisma (`npm run db:generate`).
+2. Desplegar el frontend complementario, que envía solamente los datos.
+3. Solo si se probó la versión anterior con fotos persistidas, ejecutar
+   `npm run db:remove-lote-fotos` contra la base correspondiente. El script elimina
+   únicamente la columna `lote.fotos` y su contenido, conservando lotes y pallets;
+   si no existe, no modifica nada. No se requiere añadir columnas para HU-04.
+
+No usar reset ni seed para actualizar datos existentes.
+
+Verificación: `npm test`, `npm run build` y
+`RUN_DB_TESTS=1 node --import tsx --test tests/patio-ingreso-db.test.ts`.
+La prueba MySQL revierte sus escrituras; requiere una base configurada con Patio,
+una cerveza, un envase Barril y un usuario activo.
+
 ### HU-07 — Inventario completo
 
 `GET /api/warehouses/inventory` requiere un JWT y una cuenta activa. Reúne los

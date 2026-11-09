@@ -1,7 +1,24 @@
+import type { PrismaClient } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 
-export async function listActividad() {
-  const movimientos = await prisma.movimiento.findMany({
+type IngresoDetalle = { lote: string; estilo: string; envase: string; cantidad: number };
+
+function leerIngresoDetalle(value: string | null): IngresoDetalle | null {
+  if (!value) return null;
+  try {
+    const data: unknown = JSON.parse(value);
+    if (!data || typeof data !== 'object') return null;
+    const item = data as Record<string, unknown>;
+    if (typeof item.lote !== 'string' || typeof item.estilo !== 'string' ||
+        typeof item.envase !== 'string' || typeof item.cantidad !== 'number') return null;
+    return item as IngresoDetalle;
+  } catch {
+    return null;
+  }
+}
+
+export async function listActividad(db: PrismaClient = prisma) {
+  const [movimientos, ingresosPatio] = await Promise.all([db.movimiento.findMany({
     include: {
       usuario: {
         select: {
@@ -25,7 +42,12 @@ export async function listActividad() {
       fechaMovimiento: 'desc',
     },
     take: 100,
-  });
+  }), db.auditoria.findMany({
+    where: { entidad: 'pallet', accion: 'INGRESO_PATIO' },
+    include: { usuario: { select: { nombre: true, apellidoPaterno: true } } },
+    orderBy: [{ fechaHora: 'desc' }, { idLog: 'desc' }],
+    take: 100,
+  })]);
 
   const actividad = movimientos.map((movimiento) => {
     let tipo: 'Ingreso' | 'Despacho' | 'Movimiento';
@@ -64,5 +86,23 @@ export async function listActividad() {
     };
   });
 
-  return actividad;
+  const ingresos = ingresosPatio.flatMap(ingreso => {
+    const detalle = leerIngresoDetalle(ingreso.detalle);
+    if (!detalle) return [];
+    return [{
+      id: `patio-ingreso-${ingreso.idLog}`,
+      tipo: 'Ingreso' as const,
+      lote: detalle.lote,
+      estilo: detalle.estilo,
+      fechaHora: ingreso.fechaHora.toISOString(),
+      descripcion: `Ingreso registrado en Patio · pallet #${ingreso.idEntidad} · ${detalle.envase}`,
+      usuario: `${ingreso.usuario.nombre} ${ingreso.usuario.apellidoPaterno}`,
+      cantidad: detalle.cantidad,
+      unidad: /barril/i.test(detalle.envase) ? 'barriles' : 'cajas',
+    }];
+  });
+
+  return [...actividad, ...ingresos]
+    .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora))
+    .slice(0, 100);
 }

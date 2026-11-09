@@ -9,3 +9,8 @@ export async function canAdminister(actorId: number, area: 'usuarios' | 'config'
     ? actor.tipoUsuario.nombreTipo.toLowerCase() === 'jefe de planta'
     : isPlantChief(actor.tipoUsuario.nombreTipo);
 }
+
+export async function canRegisterPatioIngreso(actorId: number, db = prisma) {
+  const actor = await db.usuario.findUnique({ where: { idUsuario: actorId }, include: { tipoUsuario: true } });
+  return !!actor?.estado && isPlantChief(actor.tipoUsuario.nombreTipo);
+}

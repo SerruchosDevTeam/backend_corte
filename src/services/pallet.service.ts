@@ -1,3 +1,4 @@
+import type { PrismaClient } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { Prisma } from '@prisma/client';
 import { ServiceError } from '../lib/service-error';
@@ -61,7 +62,7 @@ export async function listIngresos() {
   return ingresosFormateados;
 }
 
-export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProducida, estilo, envase, posicion, notaCalidad }: CreatePalletInput, actorId?: number) {
+export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProducida, estilo, envase, posicion, notaCalidad }: CreatePalletInput, actorId?: number, db: PrismaClient = prisma) {
   const cantidad = Number(cantidadCajas);
   const formatoNumerico = typeof cantidadCajas === 'number' || typeof cantidadCajas === 'string' && /^\d+$/.test(cantidadCajas);
   if (!formatoNumerico || !Number.isInteger(cantidad) || cantidad < 1 || cantidad > 60) throw new ServiceError('La cantidad debe ser un entero entre 1 y 60.', 400);
@@ -77,8 +78,8 @@ export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProduc
   if (nombreEnvase !== 'lata' && nombreEnvase !== 'barril') throw new ServiceError('Tipo de envase inválido.', 400);
 
   const [cerveza, envases] = await Promise.all([
-    prisma.tipoCerveza.findMany({ where: { activo: true }, select: { idCerveza: true, nombreCerveza: true, vidaUtil: true } }),
-    prisma.tipoEnvase.findMany({ where: { activo: true }, select: { idEnvase: true, nombreEnvase: true } }),
+    db.tipoCerveza.findMany({ where: { activo: true }, select: { idCerveza: true, nombreCerveza: true, vidaUtil: true } }),
+    db.tipoEnvase.findMany({ where: { activo: true }, select: { idEnvase: true, nombreEnvase: true } }),
   ]);
   const cervezaEncontrada = cerveza.find(c => normalizar(c.nombreCerveza) === nombreEstilo);
   const envaseEncontrado = envases.find(e => {
@@ -98,10 +99,9 @@ export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProduc
   if (nombreEnvase === 'lata' && nivel !== 1) {
     throw new ServiceError('Las latas solo pueden ocupar el primer nivel.', 400);
   }
-  const fechaVencimiento = new Date(fechaProducidaDate);
-  fechaVencimiento.setDate(fechaVencimiento.getDate() + cervezaEncontrada.vidaUtil);
+  const codigoLote = codigoLoteNuevo.trim();
 
-  const nuevoPallet = await prisma.$transaction(async (tx) => {
+  const nuevoPallet = await db.$transaction(async (tx) => {
     const actor = await tx.usuario.findUnique({ where: { idUsuario: actorId }, select: { estado: true } });
     if (!actor?.estado) throw new ServiceError('La cuenta no está activa.', 403);
     const bodega = await tx.bodega.findFirst({ where: { tipo: 'CAMARA_FRIO_1' }, select: { idBodega: true } });
@@ -115,6 +115,17 @@ export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProduc
     const porNivel = new Map(posiciones.map(p => [p.nivel, p.idPosicion]));
     const idPosicion = porNivel.get(nivel);
     if (idPosicion === undefined) throw new ServiceError('La posición seleccionada no existe.', 400);
+    // Un lote existente conserva su cerveza y fecha de envasado; el envase puede cambiar por pallet.
+    const lote = await tx.lote.upsert({
+      where: { codigoLote },
+      update: {},
+      create: { codigoLote, fechaProducida: fechaProducidaDate, idCerveza: cervezaEncontrada.idCerveza },
+    });
+    if (lote.idCerveza !== cervezaEncontrada.idCerveza) {
+      throw new ServiceError('Ese ID de lote ya existe con otro tipo de cerveza. Selecciona la cerveza del lote existente.', 409);
+    }
+    const fechaVencimiento = new Date(lote.fechaProducida);
+    fechaVencimiento.setUTCDate(fechaVencimiento.getUTCDate() + cervezaEncontrada.vidaUtil);
     const ahora = new Date();
     const movimientos: Prisma.MovimientoCreateManyInput[] = [];
     for (const ocupado of ocupados.slice().reverse()) {
@@ -132,13 +143,7 @@ export async function createPallet({ cantidadCajas, codigoLoteNuevo, fechaProduc
         fechaIngreso: ahora,
         estado: 'EN_CAMARA',
         tipoEnvase: { connect: { idEnvase: envaseEncontrado.idEnvase } },
-        lote: {
-          create: {
-            codigoLote: codigoLoteNuevo.trim(),
-            fechaProducida: fechaProducidaDate,
-            tipoCerveza: { connect: { idCerveza: cervezaEncontrada.idCerveza } },
-          },
-        },
+        lote: { connect: { idLote: lote.idLote } },
       },
     });
 

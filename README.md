@@ -149,6 +149,64 @@ Verificación: `npm test`, `npm run build` y
 La prueba MySQL revierte sus escrituras; requiere una base configurada con Patio,
 una cerveza, un envase Barril y un usuario activo.
 
+## HU-12 — Edición por pallet y reorganización
+
+- `GET /api/pallets/permisos`: consulta permisos actuales de la cuenta activa.
+- `GET /api/pallets/:id/edicion`: devuelve datos, catálogos, número de pallets del lote y revisiones del pallet y del lote.
+- `PUT /api/pallets/:id/datos`: recibe `alcance` (`pallet` o `lote`) y actualiza
+  cerveza, envase, cantidad (1–60), fecha de envase y una nota opcional.
+  Requiere las revisiones recibidas al abrir.
+- `GET /api/warehouses/locations/:location/pallets/:id`: amplía el detalle de HU-04 a `bodega-2`, con la fecha de envase individual.
+
+Jefe de planta y Calidad pueden editar y reorganizar. Los IDs, el lote asociado,
+el estado y la posición no se reciben como campos editables.
+La cerveza sigue siendo un atributo compartido del lote.
+Con alcance `pallet`, solo se editan envase, cantidad, fecha de envase y nota
+del pallet seleccionado; la cerveza se conserva. Con alcance `lote`, los valores
+del formulario se aplican a **todos los pallets del lote**, incluida la cerveza.
+Este alcance exige que todos estén disponibles en Cámara, Patio o Bodega 2; se
+verifican las revisiones y las reglas de envase de cada posición antes de guardar.
+La cantidad se sincroniza con `pallet_posicion` en la misma
+transacción; una nota se añade en `nota_calidad` por cada pallet afectado. Los movimientos de cámara
+siguen usando `POST /api/pallets/reorganizar`, que recibe la posición final de cada
+pallet que cambió y valida la distribución resultante: ocupación, apilamiento,
+permisos y cambios concurrentes. Los pasos intermedios no se envían ni se guardan. Las fotos continúan sin persistencia.
+
+La fecha de envase individual se conserva temporalmente en `auditoria`, con
+`entidad = 'pallet'`, `accion = 'FECHA_ENVASADO'`, `id_entidad` igual al ID del
+pallet y `detalle` en formato `AAAA-MM-DD`. Se usa la entrada de mayor `id_log`;
+si no existe, se utiliza `lote.fecha_producida`. Una corrección desplaza el
+vencimiento por la misma cantidad de días; si cambia la cerveza, se recalcula
+según su vida útil. La fecha de ingreso original no se modifica. No se deben
+eliminar estos registros de auditoría: son necesarios para recuperar la fecha
+individual. Cuando se añada una columna a `pallet`, será necesario migrar la
+última corrección de cada pallet antes de retirar este mecanismo.
+
+### Retirar columnas individuales de una instalación existente
+
+Con `DATABASE_URL` apuntando a la base correcta, antes de iniciar esta versión:
+
+```sh
+npm run db:remove-pallet-edit-overrides
+npm run db:generate
+npm run build
+```
+
+El primer comando es idempotente. Comprueba que los valores individuales coincidan
+con los del lote y, si encuentra diferencias, se detiene sin borrar datos. Después
+retira la relación y las columnas `id_cerveza_individual` y
+`fecha_envasado_individual`. No elimina pallets ni lotes.
+
+Una revisión distinta devuelve 409 y exige volver a abrir el formulario. Los
+campos inválidos o un envase incompatible con la posición devuelven 400. Si falla
+cualquier escritura, la transacción completa se revierte.
+
+Verificación MySQL (datos temporales revertidos al finalizar):
+
+```sh
+RUN_DB_TESTS=1 node --import tsx --test tests/pallet-edit-db.test.ts tests/pallet-operations-db.test.ts
+```
+
 ### HU-07 — Inventario completo
 
 `GET /api/warehouses/inventory` requiere un JWT y una cuenta activa. Reúne los

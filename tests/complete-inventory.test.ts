@@ -32,6 +32,7 @@ test('inventario conjunto: incluye las tres ubicaciones, fechas y saldo en ubica
         },
       }));
     } },
+    auditoria: { findMany: async () => [] },
   } as unknown as typeof prisma;
   const result = await getCompleteInventory(7, client);
   assert.equal(result.warehouses.length, 3);

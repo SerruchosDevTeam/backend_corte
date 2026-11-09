@@ -17,7 +17,8 @@
     "db:migrate-camera-zones": "tsx scripts/migrate-camera-zones.ts",
     "db:remove-lote-fotos": "tsx scripts/remove-lote-fotos.ts",
     "postinstall": "prisma generate",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "db:remove-pallet-edit-overrides": "tsx scripts/remove-pallet-edit-overrides.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

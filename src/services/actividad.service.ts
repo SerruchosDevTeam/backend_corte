@@ -50,9 +50,11 @@ export async function listActividad(db: PrismaClient = prisma) {
   })]);
 
   const actividad = movimientos.map((movimiento) => {
-    let tipo: 'Ingreso' | 'Despacho' | 'Movimiento';
+    let tipo: 'Ingreso' | 'Despacho' | 'Movimiento' | 'Eliminación';
 
-    if (movimiento.destino) {
+    if (movimiento.destino === 'Eliminado en Patio') {
+      tipo = 'Eliminación';
+    } else if (movimiento.destino) {
       tipo = 'Despacho';
     } else if (movimiento.idPosicionOrigen === null) {
       tipo = 'Ingreso';
@@ -78,6 +80,8 @@ export async function listActividad(db: PrismaClient = prisma) {
       descripcion:
         tipo === 'Ingreso'
           ? `Ingreso registrado en ${destino}`
+          : tipo === 'Eliminación'
+            ? `Pallet #${movimiento.idPallet} eliminado del inventario de Patio; registro conservado`
           : tipo === 'Despacho'
             ? `Despacho hacia ${destino}`
             : `Movimiento desde ${origen} hacia ${destino}`,

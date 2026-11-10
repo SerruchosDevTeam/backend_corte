@@ -149,6 +149,29 @@ Verificación: `npm test`, `npm run build` y
 La prueba MySQL revierte sus escrituras; requiere una base configurada con Patio,
 una cerveza, un envase Barril y un usuario activo.
 
+## HU-09 — Gestión de ingresos de Patio
+
+El ingreso manual ya está disponible mediante HU-04. HU-09 agrega la edición de
+un pallet o de todos los pallets activos del lote que siguen en Patio. Se pueden
+corregir envase, cantidad, fecha de envasado y notas de calidad existentes. La
+cerveza pertenece al lote y solo se cambia al editar el lote completo. El
+estado, la ubicación y los identificadores no se editan desde este formulario.
+
+`DELETE /api/pallets/:id/patio` anula un pallet disponible en Patio: cambia su
+estado de `PATIO` a `ELIMINADO`, registra auditoría y movimiento, y lo excluye
+del inventario activo. Conserva el pallet, el lote, la posición, las notas, las
+alertas y los movimientos anteriores.
+
+**Actualización necesaria de la base de datos:** antes de usar la anulación,
+el enum de la columna `pallet.estado` debe aceptar `ELIMINADO`. El valor se
+añade en `prisma/schema.prisma`; sincronizar el esquema con la base de destino
+mediante `pnpm exec prisma db push` (el contenedor backend ya lo ejecuta al
+iniciar). No ejecutar reset ni seed para esta actualización. Sin sincronizar
+el enum, la base rechazará la anulación y el pallet seguirá en Patio.
+
+Pruebas: `npm test` y, contra MySQL configurado,
+`RUN_DB_TESTS=1 node --import tsx --test tests/pallet-hu09-db.test.ts`.
+
 ### HU-07 — Inventario completo
 
 `GET /api/warehouses/inventory` requiere un JWT y una cuenta activa. Reúne los

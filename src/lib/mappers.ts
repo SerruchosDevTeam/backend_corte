@@ -8,6 +8,7 @@ import { EstadoPallet } from '@prisma/client';
 
 const ESTADO_MAP: Record<EstadoPallet, string> = {
   PATIO: 'Patio',
+  ELIMINADO: 'Eliminado',
   EN_CAMARA: 'En Cámara',
   EN_CAMION: 'En Camión',
   DESPACHADO: 'Despachado',

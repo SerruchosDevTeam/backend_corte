@@ -21,3 +21,19 @@ test('historial: muestra cada nuevo pallet de Patio como ingreso', async () => {
     item.cantidad === 32 && item.unidad === 'barriles' && item.usuario === 'Ana Rojas' &&
     item.fechaHora === fechaHora.toISOString()));
 });
+
+test('historial: anular un pallet de Patio se muestra como eliminación, no despacho', async () => {
+  const db = {
+    movimiento: { findMany: async () => [{
+      idMovimiento: 5, idPallet: 10, destino: 'Eliminado en Patio', idPosicionOrigen: 8,
+      cantidad: 24, fechaMovimiento: new Date('2026-11-10T12:00:00Z'),
+      usuario: { nombre: 'Ana', apellidoPaterno: 'Rojas' },
+      pallet: { lote: { codigoLote: '26-100', tipoCerveza: { nombreCerveza: 'IPA' } } },
+      posicionOrigen: { espacioFisico: 'Patio' }, posicionDestino: null,
+    }] },
+    auditoria: { findMany: async () => [] },
+  } as any;
+  const [actividad] = await listActividad(db);
+  assert.equal(actividad.tipo, 'Eliminación');
+  assert.match(actividad.descripcion, /registro conservado/);
+});

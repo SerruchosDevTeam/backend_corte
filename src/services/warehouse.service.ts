@@ -69,6 +69,7 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
       posicion: {
         idBodega: warehouseId,
       },
+      pallet: { estado: { not: 'ELIMINADO' } },
     },
     include: {
       pallet: {

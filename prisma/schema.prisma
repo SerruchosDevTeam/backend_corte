@@ -19,6 +19,7 @@ enum EstadoPallet {
   DESPACHADO
   ENTREGADO
   RESERVADO
+  ELIMINADO
 }
 
 enum TipoBodega {

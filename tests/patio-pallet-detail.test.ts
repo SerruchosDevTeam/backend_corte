@@ -16,6 +16,7 @@ function fixture(id: number, tipo = 'PATIO') {
 test('detalles de Patio muestran solo las notas del pallet seleccionado, aunque comparta lote', async () => {
   const db = {
     usuario: { findUnique: async () => ({ estado: true }) },
+    auditoria: { findMany: async () => [] },
     pallet: { findUnique: async ({ where }: { where: { idPallet: number } }) => fixture(where.idPallet) },
   } as any;
   const primero = await getPatioPalletDetail(7, 109, db);
@@ -24,6 +25,14 @@ test('detalles de Patio muestran solo las notas del pallet seleccionado, aunque 
   assert.equal(primero.id, 109);
   assert.deepEqual(primero.notas.map(nota => nota.contenido), ['Nota del pallet 109']);
   assert.deepEqual(segundo.notas.map(nota => nota.contenido), ['Nota del pallet 110']);
+});
+
+test('detalles de Patio no ofrecen pallets marcados como Eliminado', async () => {
+  const db = {
+    usuario: { findUnique: async () => ({ estado: true }) },
+    pallet: { findUnique: async () => ({ ...fixture(109), estado: 'ELIMINADO' }) },
+  } as any;
+  await assert.rejects(getPatioPalletDetail(7, 109, db), (error: any) => error.status === 404);
 });
 
 test('detalles de Patio rechazan un pallet de otra ubicación y una cuenta inactiva', async () => {

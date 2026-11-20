@@ -110,13 +110,17 @@ app.listen(PORT, () => {
   Bodegas
     GET    /api/warehouses/inventory                      Consultar inventario de las tres ubicaciones
     GET    /api/warehouses/locations/:location/inventory  Consultar inventario por ubicación
-    GET    /api/warehouses/locations/patio/pallets/:id    Consultar detalles y notas de un pallet en Patio
+    GET    /api/warehouses/locations/:location/pallets/:id Consultar detalles y notas de un pallet en Patio o Bodega 2
     GET    /api/warehouses/main/grid                      Consultar la grilla de la cámara principal
     GET    /api/warehouses/:id/grid                       Consultar la grilla de una bodega
 
   Pallets
     GET    /api/pallets/lista                             Listar ingresos
     POST   /api/pallets                                   Registrar un ingreso
+    GET    /api/pallets/permisos                          Permisos de edición y reorganización
+    GET    /api/pallets/:id/edicion                       Datos y catálogos para editar
+    PUT    /api/pallets/:id/datos                         Guardar edición individual
+    DELETE /api/pallets/:id/patio                         Eliminar un pallet sin historial en Patio
     POST   /api/pallets/reorganizar                       Reorganizar pallets
     POST   /api/pallets/despachar-varios                  Despachar varios pallets
     POST   /api/pallets/:id/despacho                      Despachar un pallet

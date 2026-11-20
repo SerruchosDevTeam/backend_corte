@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 import { mapEstadoToFrontend, mapEnvaseToFrontend, mapEstiloToFrontend, mapFilaToRow, mapColumnaToCol } from '../lib/mappers';
+import { fechasEnvasado } from './pallet-fecha.service';
 
 interface FrontendPallet {
   id: string;
@@ -69,6 +70,7 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
       posicion: {
         idBodega: warehouseId,
       },
+      ...(bodega.tipo === 'CAMARA_FRIO_1' ? { pallet: { estado: 'EN_CAMARA' as const } } : {}),
     },
     include: {
       pallet: {
@@ -86,6 +88,7 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
   });
 
   // 3. Transformar al formato del frontend
+  const fechas = await fechasEnvasado(prisma, palletPosiciones.map(pp => pp.pallet));
   const pallets: FrontendPallet[] = palletPosiciones.map((pp) => {
     const { pallet, posicion } = pp;
 
@@ -93,7 +96,7 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
       id: pallet.idPallet.toString(),
       lote: pallet.lote.codigoLote,
       estilo: mapEstiloToFrontend(pallet.lote.tipoCerveza.nombreCerveza),
-      fechaEnvasado: pallet.lote.fechaProducida.toISOString(),
+      fechaEnvasado: new Date(`${fechas.get(pallet.idPallet)!}T00:00:00Z`).toISOString(),
       fechaIngreso: pallet.fechaIngreso.toISOString(),
       fechaVencimiento: pallet.fechaVencimiento.toISOString(),
       posicion: {

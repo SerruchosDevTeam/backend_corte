@@ -155,3 +155,35 @@ export async function listActividad(db: PrismaClient = prisma) {
     .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora))
     .slice(0, 100);
 }
+export async function getTrazabilidadPallet(idPallet: number, db: PrismaClient = prisma) {
+  const pallet = await db.pallet.findUnique({ where: { idPallet }, select: { idLote: true } });
+  if (!pallet) return null;               // el controlador lo convierte en 404
+
+  // Las tres consultas son independientes: Promise.all las corre a la vez.
+   const [movimientos, auditorias, palletsLote] = await Promise.all([
+     db.movimiento.findMany({ where: { idPallet }, include: INCLUDE_MOVIMIENTO, orderBy: { fechaMovimiento: 'desc' } }),
+     db.auditoria.findMany({
+       where: { entidad: 'pallet', idEntidad: idPallet, accion: { in: ACCIONES_REGISTRO } },
+       include: INCLUDE_AUDITORIA, orderBy: [{ fechaHora: 'desc' }, { idLog: 'desc' }],
+     }),
+     db.pallet.findMany({
+       where: { idLote: pallet.idLote },
+       include: { posicionActual: { include: { posicion: { include: { bodega: true } } } } },
+       orderBy: { idPallet: 'asc' },
+     }),
+   ]);
+
+   // TODO 1: junta movimientos.map(movimientoAEvento) y auditorias.flatMap(auditoriaAEventos)
+  const historial = [...movimientos.map(movimientoAEvento), ...auditorias.flatMap(auditoriaAEventos)]
+    .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora));
+
+   // TODO 2: convierte palletsLote a [{ id: String(p.idPallet), estado: mapEstadoToFrontend(p.estado),
+  const pallets = palletsLote.map(p => ({
+    id: String(p.idPallet),
+    estado: mapEstadoToFrontend(p.estado),
+    cantidad: p.posicionActual?.cantidad ?? p.cantidadProductos,
+    posicion: describirPosicion(p.posicionActual?.posicion ?? null),
+   }))
+   // TODO 3: return { movimientos: ..., palletsLote: ... }
+  return { movimientos: historial, palletsLote: pallets };
+ }

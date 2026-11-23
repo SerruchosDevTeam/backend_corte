@@ -1,6 +1,30 @@
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
+import { mapEstadoToFrontend } from '../lib/mappers';
 import { prisma } from '../lib/prisma';
 import { DESTINO_ELIMINACION_PATIO } from '../lib/movimientos';
+
+
+const INCLUDE_MOVIMIENTO = {
+  usuario: { select: { nombre: true, apellidoPaterno: true } },
+  pallet: { include: { lote: { include: { tipoCerveza: true } } } },
+  posicionOrigen: { include: { bodega: true } },
+  posicionDestino: { include: { bodega: true } },
+} as const;
+const INCLUDE_AUDITORIA = { usuario: { select: { nombre: true, apellidoPaterno: true } } } as const;
+
+// Prisma calcula el tipo exacto de una fila con esos include:
+type MovimientoConDatos = Prisma.MovimientoGetPayload<{ include: typeof INCLUDE_MOVIMIENTO }>;
+type AuditoriaConUsuario = Prisma.AuditoriaGetPayload<{ include: typeof INCLUDE_AUDITORIA }>;
+
+// espacioFisico casi siempre viene vacío; la ubicación se arma con fila, columna y nivel.
+type PosicionConBodega = { espacioFisico: string | null; fila: string; columna: string; nivel: number; bodega?: { nombre: string; tipo: string } };
+export function describirPosicion(p: PosicionConBodega | null) {
+  if (!p) return null;
+  if (p.espacioFisico) return p.espacioFisico;
+  if (p.bodega?.tipo === 'PATIO') return p.bodega.nombre;
+  return `${p.fila}${p.columna} · Nivel ${p.nivel}`;
+}
+
 
 type IngresoDetalle = { lote: string; estilo: string; envase: string; cantidad: number };
 type Cambio = { campo: string; antes: string; despues: string };
@@ -39,122 +63,142 @@ function leerEdicionDetalle(value: string | null): EdicionDetalle | null {
 const fechaLegible = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.split('-').reverse().join('-') : value;
 const unidad = (envase: string) => /barril/i.test(envase) ? 'barriles' : 'cajas';
 
+function auditoriaAEventos(registro: AuditoriaConUsuario): EventoAuditoria[] {
+  const usuario = `${registro.usuario.nombre} ${registro.usuario.apellidoPaterno}`;
+  const fechaHora = registro.fechaHora.toISOString();
+  if (registro.accion === 'EDITAR') {
+    const detalle = leerEdicionDetalle(registro.detalle);
+    if (!detalle) return [];
+    const alcance = detalle.alcance === 'lote' ? `lote completo (${detalle.pallets} ${detalle.pallets === 1 ? 'pallet' : 'pallets'})` : `pallet #${registro.idEntidad}`;
+    const cambios = detalle.cambios.map(c => c.campo === 'Fecha de envase'
+      ? `${c.campo}: ${fechaLegible(c.antes)} → ${fechaLegible(c.despues)}`
+      : `${c.campo}: ${c.antes} → ${c.despues}`);
+    if (detalle.nota) cambios.push('Nota de calidad agregada');
+    if (detalle.notasModificadas) cambios.push(`${detalle.notasModificadas} ${detalle.notasModificadas === 1 ? 'nota de calidad editada' : 'notas de calidad editadas'}`);
+    return [{
+      id: `edicion-${registro.idLog}`, tipo: 'Edición', lote: detalle.lote, estilo: detalle.estilo, fechaHora,
+      descripcion: `Corrección de ${alcance} · ${cambios.join(' · ')}`,
+      usuario, cantidad: detalle.cantidad, unidad: unidad(detalle.envase),
+    }];
+  }
+  const detalle = leerIngresoDetalle(registro.detalle);
+  if (!detalle) return [];
+  if (registro.accion === 'ELIMINAR') return [{
+    id: `eliminacion-${registro.idLog}`, tipo: 'Eliminación', lote: detalle.lote, estilo: detalle.estilo, fechaHora,
+    descripcion: `Pallet #${registro.idEntidad} eliminado de Patio · ${detalle.envase}`,
+    usuario, cantidad: detalle.cantidad, unidad: unidad(detalle.envase),
+  }];
+  return [{
+    id: `patio-ingreso-${registro.idLog}`,
+    tipo: 'Ingreso' as const,
+    lote: detalle.lote,
+    estilo: detalle.estilo,
+    fechaHora,
+    descripcion: `Ingreso registrado en Patio · pallet #${registro.idEntidad} · ${detalle.envase}`,
+    usuario,
+    cantidad: detalle.cantidad,
+    unidad: unidad(detalle.envase),
+  }];
+}
+function movimientoAEvento(movimiento: MovimientoConDatos) {
+  let tipo: 'Ingreso' | 'Despacho' | 'Movimiento' | 'Eliminación';
+
+  if (movimiento.destino === DESTINO_ELIMINACION_PATIO) {
+    tipo = 'Eliminación';
+  } else if (movimiento.destino) {
+    tipo = 'Despacho';
+  } else if (movimiento.idPosicionOrigen === null) {
+    tipo = 'Ingreso';
+  } else {
+    tipo = 'Movimiento';
+  }
+
+  const origen =
+    describirPosicion(movimiento.posicionOrigen) ?? 'Sin origen';
+
+  const destino =
+    movimiento.destino ??
+    describirPosicion(movimiento.posicionDestino) ??
+    'Sin destino';
+
+  return {
+    id: String(movimiento.idMovimiento),
+    tipo,
+    lote: movimiento.pallet.lote.codigoLote,
+    estilo:
+      movimiento.pallet.lote.tipoCerveza.nombreCerveza,
+    fechaHora: movimiento.fechaMovimiento.toISOString(),
+    descripcion:
+      tipo === 'Eliminación'
+        ? `Pallet #${movimiento.idPallet} marcado como Eliminado en Patio`
+        : tipo === 'Ingreso'
+        ? `Ingreso registrado en ${destino}`
+        : tipo === 'Despacho'
+          ? `Despacho hacia ${destino}`
+          : `Movimiento desde ${origen} hacia ${destino}`,
+    usuario: `${movimiento.usuario.nombre} ${movimiento.usuario.apellidoPaterno}`,
+    cantidad: movimiento.cantidad,
+  };
+}
+function eventosAuditoria(registros: AuditoriaConUsuario[], movimientos: MovimientoConDatos[]) {
+  return registros.flatMap(registro => {
+    // La misma baja tiene auditoría y movimiento: en ambos historiales se muestra una vez.
+    if (registro.accion === 'ELIMINAR' && movimientos.some(m =>
+      m.destino === DESTINO_ELIMINACION_PATIO && m.idPallet === registro.idEntidad &&
+      Math.abs(m.fechaMovimiento.getTime() - registro.fechaHora.getTime()) < 1000)) return [];
+    return auditoriaAEventos(registro);
+  });
+}
 export async function listActividad(db: PrismaClient = prisma) {
   const [movimientos, auditorias] = await Promise.all([db.movimiento.findMany({
-    include: {
-      usuario: {
-        select: {
-          nombre: true,
-          apellidoPaterno: true,
-        },
-      },
-      pallet: {
-        include: {
-          lote: {
-            include: {
-              tipoCerveza: true,
-            },
-          },
-        },
-      },
-      posicionOrigen: true,
-      posicionDestino: true,
-    },
+  include: INCLUDE_MOVIMIENTO,
     orderBy: {
       fechaMovimiento: 'desc',
     },
     take: 100,
   }), db.auditoria.findMany({
     where: { entidad: 'pallet', accion: { in: ACCIONES_REGISTRO } },
-    include: { usuario: { select: { nombre: true, apellidoPaterno: true } } },
+    include: INCLUDE_AUDITORIA,
     orderBy: [{ fechaHora: 'desc' }, { idLog: 'desc' }],
     take: 100,
   })]);
 
-  const actividad = movimientos.map((movimiento) => {
-    let tipo: 'Ingreso' | 'Despacho' | 'Movimiento' | 'Eliminación';
-
-    if (movimiento.destino === DESTINO_ELIMINACION_PATIO) {
-      tipo = 'Eliminación';
-    } else if (movimiento.destino) {
-      tipo = 'Despacho';
-    } else if (movimiento.idPosicionOrigen === null) {
-      tipo = 'Ingreso';
-    } else {
-      tipo = 'Movimiento';
-    }
-
-    const origen =
-      movimiento.posicionOrigen?.espacioFisico ?? 'Sin origen';
-
-    const destino =
-      movimiento.destino ??
-      movimiento.posicionDestino?.espacioFisico ??
-      'Sin destino';
-
-    return {
-      id: String(movimiento.idMovimiento),
-      tipo,
-      lote: movimiento.pallet.lote.codigoLote,
-      estilo:
-        movimiento.pallet.lote.tipoCerveza.nombreCerveza,
-      fechaHora: movimiento.fechaMovimiento.toISOString(),
-      descripcion:
-        tipo === 'Eliminación'
-          ? `Pallet #${movimiento.idPallet} marcado como Eliminado en Patio`
-          : tipo === 'Ingreso'
-          ? `Ingreso registrado en ${destino}`
-          : tipo === 'Despacho'
-            ? `Despacho hacia ${destino}`
-            : `Movimiento desde ${origen} hacia ${destino}`,
-      usuario: `${movimiento.usuario.nombre} ${movimiento.usuario.apellidoPaterno}`,
-      cantidad: movimiento.cantidad,
-    };
-  });
-
-  const eventos = auditorias.flatMap((registro): EventoAuditoria[] => {
-    // La auditoría se conserva, pero la misma baja se muestra una sola vez.
-    if (registro.accion === 'ELIMINAR' && movimientos.some(m =>
-      m.destino === DESTINO_ELIMINACION_PATIO && m.idPallet === registro.idEntidad &&
-      Math.abs(m.fechaMovimiento.getTime() - registro.fechaHora.getTime()) < 1000)) return [];
-    const usuario = `${registro.usuario.nombre} ${registro.usuario.apellidoPaterno}`;
-    const fechaHora = registro.fechaHora.toISOString();
-    if (registro.accion === 'EDITAR') {
-      const detalle = leerEdicionDetalle(registro.detalle);
-      if (!detalle) return [];
-      const alcance = detalle.alcance === 'lote' ? `lote completo (${detalle.pallets} ${detalle.pallets === 1 ? 'pallet' : 'pallets'})` : `pallet #${registro.idEntidad}`;
-      const cambios = detalle.cambios.map(c => c.campo === 'Fecha de envase'
-        ? `${c.campo}: ${fechaLegible(c.antes)} → ${fechaLegible(c.despues)}`
-        : `${c.campo}: ${c.antes} → ${c.despues}`);
-      if (detalle.nota) cambios.push('Nota de calidad agregada');
-      if (detalle.notasModificadas) cambios.push(`${detalle.notasModificadas} ${detalle.notasModificadas === 1 ? 'nota de calidad editada' : 'notas de calidad editadas'}`);
-      return [{
-        id: `edicion-${registro.idLog}`, tipo: 'Edición', lote: detalle.lote, estilo: detalle.estilo, fechaHora,
-        descripcion: `Corrección de ${alcance} · ${cambios.join(' · ')}`,
-        usuario, cantidad: detalle.cantidad, unidad: unidad(detalle.envase),
-      }];
-    }
-    const detalle = leerIngresoDetalle(registro.detalle);
-    if (!detalle) return [];
-    if (registro.accion === 'ELIMINAR') return [{
-      id: `eliminacion-${registro.idLog}`, tipo: 'Eliminación', lote: detalle.lote, estilo: detalle.estilo, fechaHora,
-      descripcion: `Pallet #${registro.idEntidad} eliminado de Patio · ${detalle.envase}`,
-      usuario, cantidad: detalle.cantidad, unidad: unidad(detalle.envase),
-    }];
-    return [{
-      id: `patio-ingreso-${registro.idLog}`,
-      tipo: 'Ingreso' as const,
-      lote: detalle.lote,
-      estilo: detalle.estilo,
-      fechaHora,
-      descripcion: `Ingreso registrado en Patio · pallet #${registro.idEntidad} · ${detalle.envase}`,
-      usuario,
-      cantidad: detalle.cantidad,
-      unidad: unidad(detalle.envase),
-    }];
-  });
+  const actividad = movimientos.map(movimientoAEvento);
+  const eventos = eventosAuditoria(auditorias, movimientos);
 
   return [...actividad, ...eventos]
     .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora))
     .slice(0, 100);
 }
+export async function getTrazabilidadPallet(idPallet: number, db: PrismaClient = prisma) {
+  const pallet = await db.pallet.findUnique({ where: { idPallet }, select: { idLote: true } });
+  if (!pallet) return null;               // el controlador lo convierte en 404
+
+  // Las tres consultas son independientes: Promise.all las corre a la vez.
+   const [movimientos, auditorias, palletsLote] = await Promise.all([
+     db.movimiento.findMany({ where: { idPallet }, include: INCLUDE_MOVIMIENTO, orderBy: { fechaMovimiento: 'desc' } }),
+     db.auditoria.findMany({
+       where: { entidad: 'pallet', idEntidad: idPallet, accion: { in: ACCIONES_REGISTRO } },
+       include: INCLUDE_AUDITORIA, orderBy: [{ fechaHora: 'desc' }, { idLog: 'desc' }],
+     }),
+     db.pallet.findMany({
+       where: { idLote: pallet.idLote },
+       include: { posicionActual: { include: { posicion: { include: { bodega: true } } } } },
+       orderBy: { idPallet: 'asc' },
+     }),
+   ]);
+
+   // TODO 1: junta movimientos.map(movimientoAEvento) y eventosAuditoria(auditorias, movimientos)
+  const historial = [...movimientos.map(movimientoAEvento), ...eventosAuditoria(auditorias, movimientos)]
+    .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora));
+
+   // TODO 2: convierte palletsLote a [{ id: String(p.idPallet), estado: mapEstadoToFrontend(p.estado),
+  const pallets = palletsLote.map(p => ({
+    id: String(p.idPallet),
+    estado: mapEstadoToFrontend(p.estado),
+    cantidad: p.posicionActual?.cantidad ?? p.cantidadProductos,
+    posicion: describirPosicion(p.posicionActual?.posicion ?? null),
+   }))
+   // TODO 3: return { movimientos: ..., palletsLote: ... }
+  return { movimientos: historial, palletsLote: pallets };
+ }

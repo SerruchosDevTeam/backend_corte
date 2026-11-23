@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { prisma } from '../src/lib/prisma';
 import { eliminarPalletPatio } from '../src/services/pallet-patio.service';
 import { getCompleteInventory, getWarehousePalletDetail } from '../src/services/warehouse-inventory.service';
-import { listActividad } from '../src/services/actividad.service';
+import { getTrazabilidadPallet, listActividad } from '../src/services/actividad.service';
 
 test('HU-09 MySQL: eliminar conserva pallet, notas, alertas y movimientos; rollback total', { skip: process.env.RUN_DB_TESTS !== '1' }, async () => {
   const rollback = new Error('ROLLBACK_PATIO_HU09');
@@ -46,6 +46,9 @@ test('HU-09 MySQL: eliminar conserva pallet, notas, alertas y movimientos; rollb
       await assert.rejects(getWarehousePalletDetail(actor.idUsuario, idPallet, 'PATIO', tx as any), (e: any) => e.status === 404);
       const actividad = await listActividad(tx as any);
       assert.equal(actividad.filter(e => e.lote === lote.codigoLote && e.tipo === 'Eliminación').length, 1);
+      const trazabilidad = await getTrazabilidadPallet(idPallet, tx as any);
+      assert.equal(trazabilidad?.movimientos.filter(e => e.tipo === 'Eliminación').length, 1);
+      assert.ok(trazabilidad?.palletsLote.some(p => p.id === String(idPallet) && p.estado === 'Eliminado'));
       await assert.rejects(eliminarPalletPatio(actor.idUsuario, idPallet, client), (e: any) => e.status === 409);
       assert.equal(await tx.movimiento.count({ where: { idPallet } }), 2);
       throw rollback;

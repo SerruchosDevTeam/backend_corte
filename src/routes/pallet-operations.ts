@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { listarNotasCalidad, guardarNotaCalidad, reorganizarPallets, despacharVariosPallets, despacharPallet, actualizarPallet } from '../controllers/pallet-operations.controller';
+
 import { permisosPallet, obtenerEdicion, guardarEdicion } from '../controllers/pallet-edit.controller';
 import { eliminarPalletDePatio } from '../controllers/pallet-patio.controller';
 

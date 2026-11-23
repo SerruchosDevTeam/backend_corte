@@ -9,7 +9,7 @@ import { createPatioIngreso } from '../src/services/patio-ingreso.service';
 test('MySQL: cinco pallets de Patio se guardan juntos y la prueba revierte sus escrituras',
   { skip: process.env.RUN_DB_TESTS !== '1' }, async () => {
     const rollback = new Error('ROLLBACK_VERIFICACION');
-    const prefijo = `${new Intl.DateTimeFormat('en-US', { year: '2-digit', timeZone: 'America/Santiago' }).format(new Date())}-`;
+    const prefijo = `${new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: 'America/Santiago' }).formatToParts(new Date()).find(part => part.type === 'year')!.value.slice(-2)}-`;
     let codigoLote = '';
     try {
       await assert.rejects(prisma.$transaction(async tx => {

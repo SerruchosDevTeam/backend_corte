@@ -1,6 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
-import { TipoBodega, type PrismaClient } from '@prisma/client';
+import type { PrismaClient, TipoBodega } from '@prisma/client';
 import { fechasEnvasado } from './pallet-fecha.service';
 
 export async function getWarehouseInventory(actorId: number, tipo: 'PATIO' | 'CAMARA_FRIO_2') {
@@ -8,7 +8,10 @@ export async function getWarehouseInventory(actorId: number, tipo: 'PATIO' | 'CA
   if (!actor?.estado) throw new ServiceError('La cuenta no está disponible.', 403);
   const bodegas = await prisma.bodega.findMany({ where: { tipo }, select: { idBodega: true, nombre: true } });
   const posiciones = await prisma.palletPosicion.findMany({
-    where: { posicion: { idBodega: { in: bodegas.map(b => b.idBodega) } }, pallet: { estado: tipo === 'PATIO' ? 'PATIO' : { not: 'ELIMINADO' } } },
+    where: {
+      posicion: { idBodega: { in: bodegas.map(b => b.idBodega) } },
+      pallet: { is: { estado: { not: 'ELIMINADO' } } },
+    },
     include: { posicion: { include: { bodega: true } }, pallet: { include: { tipoEnvase: true, lote: { include: { tipoCerveza: true } } } } },
     orderBy: { idPallet: 'asc' },
   });
@@ -25,7 +28,7 @@ export async function getWarehouseInventory(actorId: number, tipo: 'PATIO' | 'CA
   };
 }
 
-export async function getPatioPalletDetail(actorId: number, idPallet: number, db: Pick<PrismaClient, 'usuario' | 'pallet' | 'auditoria'> = prisma) {
+export async function getWarehousePalletDetail(actorId: number, idPallet: number, tipo: 'PATIO' | 'CAMARA_FRIO_2', db: Pick<PrismaClient, 'usuario' | 'pallet' | 'auditoria'> = prisma) {
   const actor = await db.usuario.findUnique({ where: { idUsuario: actorId }, select: { estado: true } });
   if (!actor?.estado) throw new ServiceError('La cuenta no está disponible.', 403);
   const pallet = await db.pallet.findUnique({
@@ -39,8 +42,8 @@ export async function getPatioPalletDetail(actorId: number, idPallet: number, db
       },
     },
   });
-  if (!pallet || pallet.estado === 'ELIMINADO' || pallet.posicionActual?.posicion.bodega.tipo !== 'PATIO') {
-    throw new ServiceError('El pallet no está disponible en Patio.', 404);
+  if (!pallet || pallet.estado === 'ELIMINADO' || pallet.posicionActual?.posicion.bodega.tipo !== tipo) {
+    throw new ServiceError(`El pallet no está disponible en ${tipo === 'PATIO' ? 'Patio' : 'Bodega 2'}.`, 404);
   }
   const { posicionActual } = pallet;
   const fechas = await fechasEnvasado(db, [pallet]);
@@ -60,6 +63,10 @@ export async function getPatioPalletDetail(actorId: number, idPallet: number, db
   };
 }
 
+export async function getPatioPalletDetail(actorId: number, idPallet: number, db: Pick<PrismaClient, 'usuario' | 'pallet' | 'auditoria'> = prisma) {
+  return getWarehousePalletDetail(actorId, idPallet, 'PATIO', db);
+}
+
 // El inventario reúne existencias con ubicación actual en los tres almacenes.
 // Los despachos sin posición permanecen en el historial de movimientos.
 export async function getCompleteInventory(actorId: number, client = prisma) {
@@ -73,14 +80,17 @@ export async function getCompleteInventory(actorId: number, client = prisma) {
     orderBy: { nombre: 'asc' },
   });
   const posiciones = await client.palletPosicion.findMany({
-    where: { posicion: { idBodega: { in: warehouses.map(b => b.idBodega) } }, pallet: { estado: { not: 'ELIMINADO' } } },
+    where: {
+      posicion: { idBodega: { in: warehouses.map(b => b.idBodega) } },
+      pallet: { is: { estado: { not: 'ELIMINADO' } } },
+    },
     include: {
       posicion: { include: { bodega: true } },
       pallet: { include: { tipoEnvase: true, lote: { include: { tipoCerveza: true } } } },
     },
     orderBy: { idPallet: 'asc' },
   });
-  const fechas = await fechasEnvasado(client, posiciones.map(posicion => posicion.pallet));
+  const fechas = await fechasEnvasado(client, posiciones.map(p => p.pallet));
 
   return {
     warehouses,

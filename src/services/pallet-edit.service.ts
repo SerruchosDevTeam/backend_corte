@@ -5,7 +5,6 @@ import { ServiceError } from '../lib/service-error';
 import { palletEditSchema } from '../schemas/pallet-edit.schema';
 import { palletPermissions } from './pallet-permissions.service';
 import { fechasEnvasado, guardarFechaEnvasado } from './pallet-fecha.service';
-import { editarNotasCalidad } from './nota-edicion.service';
 
 const include = {
   lote: { include: { tipoCerveza: true } }, tipoEnvase: true,
@@ -28,17 +27,32 @@ const revision = (p: EditablePallet, fechas: Map<number, string>) => createHash(
 const revisionLote = (pallets: EditablePallet[], fechas: Map<number, string>) => createHash('sha256')
   .update(JSON.stringify(pallets.map(p => [p.idPallet, revision(p, fechas)]).sort((a, b) => Number(a[0]) - Number(b[0]))))
   .digest('hex');
+// Resume el antes y el después para el Registro de actividad. En una edición
+// de lote, un campo con valores distintos entre pallets se muestra como «varios».
+function cambiosEdicion(pallets: EditablePallet[], fechas: Map<number, string>, cerveza: string, envase: string,
+  input: { cantidad: number; fechaEnvasado: string }) {
+  const anterior = (values: (string | number)[]) => new Set(values).size === 1 ? String(values[0]) : 'varios';
+  const campos = [
+    ['Cerveza', anterior(pallets.map(p => p.lote.tipoCerveza.nombreCerveza)), cerveza],
+    ['Envase', anterior(pallets.map(p => p.tipoEnvase.nombreEnvase)), envase],
+    ['Cantidad', anterior(pallets.map(p => p.cantidadProductos)), String(input.cantidad)],
+    ['Fecha de envase', anterior(pallets.map(p => fechas.get(p.idPallet)!)), input.fechaEnvasado],
+  ];
+  return campos.filter(([, antes, despues]) => antes !== despues).map(([campo, antes, despues]) => ({ campo, antes, despues }));
+}
+
 const editable = (p: EditablePallet) => {
   const tipo = p.posicionActual?.posicion.bodega.tipo;
-  return tipo === 'PATIO' && p.estado === 'PATIO';
+  return !!tipo && ['PATIO', 'CAMARA_FRIO_1', 'CAMARA_FRIO_2'].includes(tipo) &&
+    ['PATIO', 'EN_CAMARA', 'RESERVADO'].includes(p.estado);
 };
 
 async function load(tx: Prisma.TransactionClient, actorId: number, id: number) {
-  if (!(await palletPermissions(actorId, tx)).editar) throw new ServiceError('Solo Jefe de planta puede editar pallets en Patio.', 403);
+  if (!(await palletPermissions(actorId, tx)).editar) throw new ServiceError('Tu cargo no tiene permiso para editar pallets.', 403);
   const pallet = await tx.pallet.findUnique({ where: { idPallet: id }, include });
   if (!pallet) throw new ServiceError('El pallet no existe.', 404);
   if (!editable(pallet)) {
-    throw new ServiceError('Solo puedes editar pallets disponibles en Patio.', 409);
+    throw new ServiceError('Solo puedes editar pallets disponibles en Cámara, Patio o Bodega 2.', 409);
   }
   return pallet;
 }
@@ -53,13 +67,31 @@ export async function getPalletEdit(actorId: number, id: number, client = prisma
     ]);
     const fechas = await fechasEnvasado(tx, palletsLote);
     const notas = await tx.notaCalidad.findMany({
-      where: { idPallet: { in: palletsLote.map(p => p.idPallet) } },
-      orderBy: [{ idPallet: 'asc' }, { fecha: 'asc' }, { idNota: 'asc' }],
+      where: { idPallet: { in: palletsLote.map(item => item.idPallet) } },
       select: { idNota: true, idPallet: true, contenido: true, fecha: true },
+      orderBy: [{ fecha: 'desc' }, { idNota: 'desc' }],
     });
     return { pallet: { ...effective(pallet, fechas.get(pallet.idPallet)!), revision: revision(pallet, fechas) }, cervezas, envases,
-      notas, lote: { cantidadPallets: palletsLote.length, edicionMasivaDisponible: palletsLote.every(editable), revision: revisionLote(palletsLote, fechas) } };
+      lote: { cantidadPallets: palletsLote.length, edicionMasivaDisponible: palletsLote.every(editable), revision: revisionLote(palletsLote, fechas) },
+      notas: notas.map(nota => ({ ...nota, fecha: nota.fecha.toISOString() })) };
   });
+}
+
+async function validatePackage(tx: Prisma.TransactionClient, p: EditablePallet, name: string) {
+  const position = p.posicionActual!.posicion;
+  if (position.bodega.tipo !== 'CAMARA_FRIO_1') return;
+  const row = 'ABCD'.indexOf(position.fila), col = Number(position.columna) - 1;
+  const lata = name.toLowerCase().includes('lata');
+  const valid = row >= 0 && row < 4 && (col === 3 || (row === 3 && (col === 2 || (col === 1 && lata))) ||
+    (row < 3 && (lata ? col >= 0 && col <= 2 : col >= 4 && col <= 5)));
+  if (!valid) throw new ServiceError('Ese envase no corresponde a la posición actual. Reorganiza el pallet en una zona compatible antes de cambiarlo.', 400);
+  const stack = await tx.palletPosicion.findMany({
+    where: { posicion: { idBodega: position.idBodega, fila: position.fila, columna: position.columna }, pallet: { estado: 'EN_CAMARA' } },
+    include: { pallet: { include: { tipoEnvase: true } } },
+  });
+  if ((lata && (position.nivel !== 1 || stack.length > 1)) || stack.some(e => e.idPallet !== p.idPallet && e.pallet.tipoEnvase.nombreEnvase.toLowerCase().includes('lata'))) {
+    throw new ServiceError('El cambio de envase no respeta las reglas de apilamiento: las latas deben estar solas en nivel 1.', 400);
+  }
 }
 
 export async function editPallet(actorId: number, id: number, raw: unknown, client = prisma) {
@@ -89,13 +121,13 @@ export async function editPallet(actorId: number, id: number, raw: unknown, clie
     if (!envase || (!envase.activo && palletsLote.some(p => input.idEnvase !== p.idEnvase))) {
       throw new ServiceError('Selecciona un envase activo.', 400);
     }
+    for (const target of palletsLote) await validatePackage(tx, target, envase.nombreEnvase);
     // La cerveza pertenece al lote: un cambio se refleja en todos sus pallets.
     const cambioCerveza = input.idCerveza !== pallet.lote.idCerveza;
     if (cambioCerveza) {
       await tx.lote.update({ where: { idLote: pallet.idLote }, data: { idCerveza: input.idCerveza } });
     }
     const ids = palletsLote.map(p => p.idPallet);
-    await editarNotasCalidad(tx, actorId, ids, input.notas);
     for (const target of palletsLote) {
       const fechaAnterior = fechas.get(target.idPallet)!;
       const cambioFecha = fechaAnterior !== input.fechaEnvasado;
@@ -110,6 +142,30 @@ export async function editPallet(actorId: number, id: number, raw: unknown, clie
     }
     const positions = await tx.palletPosicion.updateMany({ where: { idPallet: { in: ids } }, data: { cantidad: input.cantidad } });
     if (positions.count !== ids.length) throw new ServiceError('Cambió la ubicación de un pallet; vuelve a abrir la edición.', 409);
+    if (input.notas.length) {
+      const notasActuales = await tx.notaCalidad.findMany({ where: { idNota: { in: input.notas.map(nota => nota.idNota) } } });
+      const idsPallet = new Set(ids);
+      for (const cambio of input.notas) {
+        const actual = notasActuales.find(nota => nota.idNota === cambio.idNota);
+        if (!actual || actual.idPallet !== cambio.idPallet || !idsPallet.has(actual.idPallet) || actual.contenido !== cambio.contenidoOriginal) {
+          throw new ServiceError('Una nota cambió mientras editabas. Cierra y vuelve a abrir la edición.', 409);
+        }
+        await tx.notaCalidad.update({ where: { idNota: cambio.idNota }, data: { contenido: cambio.contenido } });
+      }
+    }
+    if (input.nota) await tx.notaCalidad.createMany({ data: ids.map(idPallet => ({ idPallet, idUsuario: actorId, contenido: input.nota, fecha: new Date() })) });
+    const cambios = cambiosEdicion(palletsLote, fechas, cerveza.nombreCerveza, envase.nombreEnvase, input);
+    if (cambios.length || input.nota || input.notas.length) {
+      await tx.auditoria.create({ data: {
+        idUsuario: actorId, idEntidad: pallet.idPallet, entidad: 'pallet', accion: 'EDITAR', fechaHora: new Date(),
+        detalle: JSON.stringify({
+          lote: pallet.lote.codigoLote, estilo: cerveza.nombreCerveza, envase: envase.nombreEnvase,
+          cantidad: input.cantidad, alcance: input.alcance, pallets: ids.length, cambios,
+          notasModificadas: input.notas.length, nota: !!input.nota,
+          notas: input.notas.map(n => ({ idNota: n.idNota, idPallet: n.idPallet, antes: n.contenidoOriginal, despues: n.contenido })),
+        }),
+      } });
+    }
     return { guardado: true, ids };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });
 }

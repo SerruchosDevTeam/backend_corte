@@ -6,13 +6,16 @@ export const palletEditSchema = z.object({
   alcance: z.enum(['pallet', 'lote']),
   idCerveza: z.number().int().positive(),
   idEnvase: z.number().int().positive(),
-  cantidad: z.number().int().min(1).max(60),
-  fechaEnvasado: z.iso.date(),
+  // editPallet responde con issues[0].message, así que estos textos llegan tal cual a la pantalla.
+  cantidad: z.number('La cantidad debe ser un número entero entre 1 y 60.')
+    .int('La cantidad debe ser un número entero entre 1 y 60.')
+    .min(1, 'La cantidad debe ser un número entero entre 1 y 60.')
+    .max(60, 'La cantidad debe ser un número entero entre 1 y 60.'),
+  fechaEnvasado: z.iso.date('La fecha de envase no es válida.'),
+  nota: z.string('La nota no es válida.').trim().max(2000, 'La nota puede tener hasta 2000 caracteres.').default(''),
   notas: z.array(z.object({
-    idNota: z.number().int().positive(),
-    idPallet: z.number().int().positive(),
-    contenidoOriginal: z.string(),
-    contenido: z.string().trim().min(1).max(2000),
+    idNota: z.number().int().positive(), idPallet: z.number().int().positive(),
+    contenidoOriginal: z.string().max(2000), contenido: z.string().trim().min(1).max(2000),
   }).strict()).default([]),
 }).strict().superRefine((data, ctx) => {
   const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());

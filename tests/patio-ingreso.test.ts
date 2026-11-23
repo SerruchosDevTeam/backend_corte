@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { createPatioIngreso } from '../src/services/patio-ingreso.service';
 import { patioIngresoSchema } from '../src/schemas/patio-ingreso.schema';
 
-const anio = new Intl.DateTimeFormat('en-US', { year: '2-digit', timeZone: 'America/Santiago' }).format(new Date());
+const anio = new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: 'America/Santiago' }).formatToParts(new Date()).find(part => part.type === 'year')!.value.slice(-2);
 const input = {
   codigoLote: `${anio}-501`, idCerveza: 4, envase: 'Barril' as const,
   cantidad: 32, numeroPallets: 5, fechaEnvasado: '2026-10-20T12:00:00.000Z',
@@ -142,4 +142,10 @@ test('ingreso de Patio: informa configuración ausente y conflictos de concurren
   db.tipoCerveza.findFirst = async () => null;
   await assert.rejects(createPatioIngreso(7, input, db), (error: any) => error.status === 400);
   assert.equal(transactions, 1);
+});
+
+test('ingreso de Patio: el año del lote contiene solo dígitos, sin literales de Intl', () => {
+  assert.match(anio, /^\d{2}$/);
+  assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `${anio}-064` }).success, true);
+  assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `’${anio}-064` }).success, false);
 });

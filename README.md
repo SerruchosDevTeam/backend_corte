@@ -149,28 +149,78 @@ Verificación: `npm test`, `npm run build` y
 La prueba MySQL revierte sus escrituras; requiere una base configurada con Patio,
 una cerveza, un envase Barril y un usuario activo.
 
-## HU-09 — Gestión de ingresos de Patio
+## HU-12 — Edición por pallet y reorganización
 
-El ingreso manual ya está disponible mediante HU-04. HU-09 agrega la edición de
-un pallet o de todos los pallets activos del lote que siguen en Patio. Se pueden
-corregir envase, cantidad, fecha de envasado y notas de calidad existentes. La
-cerveza pertenece al lote y solo se cambia al editar el lote completo. El
-estado, la ubicación y los identificadores no se editan desde este formulario.
+- `GET /api/pallets/permisos`: consulta permisos actuales de la cuenta activa.
+- `GET /api/pallets/:id/edicion`: devuelve datos, catálogos, número de pallets del lote y revisiones del pallet y del lote.
+- `PUT /api/pallets/:id/datos`: recibe `alcance` (`pallet` o `lote`) y actualiza
+  cerveza, envase, cantidad (1–60), fecha de envase y una nota opcional.
+  Requiere las revisiones recibidas al abrir.
+- `GET /api/warehouses/locations/:location/pallets/:id`: amplía el detalle de HU-04 a `bodega-2`, con la fecha de envase individual.
 
-`DELETE /api/pallets/:id/patio` anula un pallet disponible en Patio: cambia su
-estado de `PATIO` a `ELIMINADO`, registra auditoría y movimiento, y lo excluye
-del inventario activo. Conserva el pallet, el lote, la posición, las notas, las
-alertas y los movimientos anteriores.
+Jefe de planta y Calidad pueden editar y reorganizar. Los IDs, el lote asociado,
+el estado y la posición no se reciben como campos editables.
+La cerveza sigue siendo un atributo compartido del lote.
+Con alcance `pallet`, solo se editan envase, cantidad, fecha de envase y nota
+del pallet seleccionado; la cerveza se conserva. Con alcance `lote`, los valores
+del formulario se aplican a **todos los pallets activos del lote**, incluida la cerveza.
+Los pallets en estado `ELIMINADO` se excluyen de la edición.
+Este alcance exige que todos estén disponibles en Cámara, Patio o Bodega 2; se
+verifican las revisiones y las reglas de envase de cada posición antes de guardar.
+La cantidad se sincroniza con `pallet_posicion` en la misma
+transacción; una nota se añade en `nota_calidad` por cada pallet afectado. Los movimientos de cámara
+siguen usando `POST /api/pallets/reorganizar`, que recibe la posición final de cada
+pallet que cambió y valida la distribución resultante: ocupación, apilamiento,
+permisos y cambios concurrentes. Los pasos intermedios no se envían ni se guardan. Las fotos continúan sin persistencia.
 
-**Actualización necesaria de la base de datos:** antes de usar la anulación,
-el enum de la columna `pallet.estado` debe aceptar `ELIMINADO`. El valor se
-añade en `prisma/schema.prisma`; sincronizar el esquema con la base de destino
-mediante `pnpm exec prisma db push` (el contenedor backend ya lo ejecuta al
-iniciar). No ejecutar reset ni seed para esta actualización. Sin sincronizar
-el enum, la base rechazará la anulación y el pallet seguirá en Patio.
+La fecha de envase individual se conserva temporalmente en `auditoria`, con
+`entidad = 'pallet'`, `accion = 'FECHA_ENVASADO'`, `id_entidad` igual al ID del
+pallet y `detalle` en formato `AAAA-MM-DD`. Se usa la entrada de mayor `id_log`;
+si no existe, se utiliza `lote.fecha_producida`. Una corrección desplaza el
+vencimiento por la misma cantidad de días; si cambia la cerveza, se recalcula
+según su vida útil. La fecha de ingreso original no se modifica. No se deben
+eliminar estos registros de auditoría: son necesarios para recuperar la fecha
+individual. Cuando se añada una columna a `pallet`, será necesario migrar la
+última corrección de cada pallet antes de retirar este mecanismo.
 
-Pruebas: `npm test` y, contra MySQL configurado,
-`RUN_DB_TESTS=1 node --import tsx --test tests/pallet-hu09-db.test.ts`.
+### Retirar columnas individuales de una instalación existente
+
+Con `DATABASE_URL` apuntando a la base correcta, antes de iniciar esta versión:
+
+```sh
+npm run db:remove-pallet-edit-overrides
+npm run db:generate
+npm run build
+```
+
+El primer comando es idempotente. Comprueba que los valores individuales coincidan
+con los del lote y, si encuentra diferencias, se detiene sin borrar datos. Después
+retira la relación y las columnas `id_cerveza_individual` y
+`fecha_envasado_individual`. No elimina pallets ni lotes.
+
+### Registro de actividad
+
+Cada edición guardada crea una fila en `auditoria` con `accion = 'EDITAR'`,
+`id_entidad` igual al pallet abierto y un `detalle` JSON con lote, cerveza,
+envase, cantidad, alcance, número de pallets y la lista de cambios
+(`campo`, `antes`, `despues`). En una edición de lote, un campo con valores
+distintos entre pallets se registra como `varios`. Si no cambia ningún campo
+ni se agrega una nota, no se registra nada.
+
+Eliminar un pallet de Patio guarda `ELIMINAR` con lote, cerveza, envase y
+cantidad. `GET /api/actividad` muestra `INGRESO_PATIO`, `EDITAR` y `ELIMINAR`
+como Ingreso, Edición y Eliminación. `FECHA_ENVASADO` y `PRESERVAR_*` son
+datos de apoyo y no aparecen en el Registro.
+
+Una revisión distinta devuelve 409 y exige volver a abrir el formulario. Los
+campos inválidos o un envase incompatible con la posición devuelven 400. Si falla
+cualquier escritura, la transacción completa se revierte.
+
+Verificación MySQL (datos temporales revertidos al finalizar):
+
+```sh
+RUN_DB_TESTS=1 node --import tsx --test tests/pallet-edit-db.test.ts tests/pallet-operations-db.test.ts
+```
 
 ### HU-07 — Inventario completo
 
@@ -192,3 +242,61 @@ ubicación ni la grilla de cámara. No requiere migraciones ni ejecutar el seed.
 El PR del backend debe integrarse antes del frontend de HU-07. El PO revisa e
 integra los cambios a `main`; la definición y ejecución posterior de casos de
 prueba corresponde al QA del equipo.
+
+
+## HU-09 — Patio sobre main y eliminación con trazabilidad
+
+Se reutilizan la edición, permisos y registro de actividad de HU-12. El frontend
+permite editar un pallet o todo el lote activo; la cerveza se corrige únicamente
+para el lote completo. Las notas existentes se editan individualmente con control
+de concurrencia; agregar notas nuevas sigue disponible desde Detalles.
+
+`DELETE /api/pallets/:id/patio` solo acepta pallets disponibles en Patio. En una
+misma transacción marca `pallet.estado = ELIMINADO`, libera la relación de ubicación
+actual, registra auditoría `ELIMINAR` y un movimiento con origen en Patio y destino
+lógico `Eliminado de Patio`. Conserva el pallet, lote, notas, alertas y movimientos
+anteriores. No elimina la posición del catálogo. El historial muestra una sola
+eliminación, sin contarla como despacho ni duplicarla con la auditoría.
+
+### Actualizar el enum en una base existente
+
+Configurar `DATABASE_URL` para la base de destino y ejecutar desde backend:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run db:estado-eliminado --comprobar
+pnpm run db:estado-eliminado
+pnpm run db:generate
+pnpm run build
+```
+
+`db:estado-eliminado` agrega únicamente `ELIMINADO` al enum de `pallet.estado`.
+Si ya existe, no realiza cambios. Conserva los estados anteriores, el valor por
+defecto, nulabilidad, codificación y comentario de la columna; no cambia filas.
+La conexión debe tener permiso para ejecutar `ALTER TABLE`. La comprobación con
+`--comprobar` solo consulta el estado del esquema. No requiere reset ni seed.
+
+El cambio también está declarado en `prisma/schema.prisma`: para una base nueva,
+`pnpm run db:push` crea el esquema con el enum actualizado. En el despliegue con
+Docker, el arranque existente ejecuta `prisma db push`. Para bases existentes se
+recomienda primero el comando específico anterior, que no sincroniza cambios
+ajenos a este enum. No se incluyen credenciales ni configuración de un equipo.
+
+### Verificación
+
+```sh
+pnpm test
+pnpm run build
+RUN_DB_TESTS=1 node --import tsx --test --test-concurrency=1 tests/*-db.test.ts
+```
+
+Las pruebas MySQL trabajan dentro de transacciones y revierten sus escrituras
+al terminar; requieren los catálogos y una cuenta de desarrollo configurados.
+La prueba de eliminación comprueba conservación de notas, alertas e historial,
+registro de movimiento, exclusión del inventario y rechazo de una segunda baja.
+Las pruebas del script cubren bases con y sin el nuevo estado.
+
+El ID de lote conserva el formato `AA-001` a `AA-999`, usando el año de Chile.
+Se extrae la parte del año de `Intl`, evitando los apóstrofos que algunas versiones
+de Node agregan al formatear años de dos dígitos. Los errores de ingreso indican
+el campo rechazado en lugar de un mensaje genérico.

@@ -10,7 +10,7 @@ export const eliminarPalletDePatio: RequestHandler = async (req, res) => {
   try { return sendSuccess(res, await eliminarPalletPatio(req.user!.idUsuario, id.data)); }
   catch (error) {
     if (error instanceof ServiceError) return sendError(res, error.message, error.status);
-    if (['P2034', 'P2025'].includes(prismaErrorCode(error) ?? '')) return sendError(res, 'El pallet cambió mientras se eliminaba de Patio. Actualiza los datos y vuelve a intentarlo.', 409);
+    if (['P2034', 'P2025', 'P2003'].includes(prismaErrorCode(error) ?? '')) return sendError(res, 'El pallet cambió o tiene historial asociado. Actualiza los datos y vuelve a intentarlo.', 409);
     return sendError(res, 'No se pudo eliminar el pallet.', 500);
   }
 };

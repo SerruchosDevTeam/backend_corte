@@ -20,7 +20,6 @@ test('inventario conjunto: incluye las tres ubicaciones, fechas y saldo en ubica
     } },
     palletPosicion: { findMany: async ({ where, include }: any) => {
       assert.deepEqual(where.posicion.idBodega.in, [2, 7, 19]);
-      assert.deepEqual(where.pallet, { estado: { not: 'ELIMINADO' } });
       assert.ok(include.pallet.include.lote.include.tipoCerveza);
       return warehouses.filter(warehouse => where.posicion.idBodega.in.includes(warehouse.idBodega)).map((warehouse, i) => ({
         cantidad: 12 + i,

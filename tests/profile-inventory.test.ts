@@ -38,13 +38,14 @@ test('perfil autenticado y separación de inventarios por ubicación', async () 
     }) as any;
     for (const [key, type, id] of [['patio', 'PATIO', 10], ['bodega-2', 'CAMARA_FRIO_2', 20]]) {
       res = response(); await getWarehouseInventory({ params: { location: key }, user: { idUsuario: 7 } } as any, res as any);
-      assert.equal(location, type); assert.deepEqual(positionsFilter, {
-        posicion: { idBodega: { in: [id] } },
-        pallet: { estado: type === 'PATIO' ? 'PATIO' : { not: 'ELIMINADO' } },
-      });
+      assert.equal(location, type); assert.deepEqual(positionsFilter, { posicion: { idBodega: { in: [id] } }, pallet: { is: { estado: { not: 'ELIMINADO' } } } });
       assert.equal(res.body.data.rows[0].envase, 'Barril Euro 30L'); assert.equal(res.body.data.rows[0].cantidad, 12);
       assert.equal(res.body.data.rows[0].fechaEnvasado, '2025-12-30T00:00:00.000Z');
+      assert.equal(res.body.data.rows[0].cerveza, 'IPA');
     }
+    prisma.auditoria.findMany = (async () => [{ idEntidad: 3, detalle: '2025-12-25' }]) as any;
+    res = response(); await getWarehouseInventory({ params: { location: 'patio' }, user: { idUsuario: 7 } } as any, res as any);
+    assert.equal(res.body.data.rows[0].fechaEnvasado, '2025-12-25T00:00:00.000Z');
     active = false;
     res = response(); await getWarehouseInventory({ params: { location: 'patio' }, user: { idUsuario: 7 } } as any, res as any); assert.equal(res.code, 403);
     res = response(); await route('get')({ user: { idUsuario: 7 } }, res); assert.equal(res.code, 403);

@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-const anioLote = () => new Intl.DateTimeFormat('en-US', { year: '2-digit', timeZone: 'America/Santiago' }).format(new Date());
+// Extraer la parte del año evita literales como el apóstrofo de «’26» en algunas versiones de Intl.
+const anioLote = () => new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: 'America/Santiago' })
+  .formatToParts(new Date()).find(part => part.type === 'year')!.value.slice(-2);
 
 export const patioIngresoSchema = z.object({
   codigoLote: z.string().refine(value => {

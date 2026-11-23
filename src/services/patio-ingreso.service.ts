@@ -7,7 +7,10 @@ const normalizar = (value: string) => value.normalize('NFD').replace(/[\u0300-\u
 
 export async function createPatioIngreso(actorId: number, raw: unknown, db: PrismaClient = prisma) {
   const parsed = patioIngresoSchema.safeParse(raw);
-  if (!parsed.success) throw new ServiceError('Revisa los datos del lote y las cantidades.', 400);
+  if (!parsed.success) {
+    const detalles = parsed.error.issues.map(issue => `${issue.path.join('.') || 'solicitud'}: ${issue.message}`).join(' · ');
+    throw new ServiceError(`Datos de ingreso inválidos: ${detalles}`, 400);
+  }
   const input = parsed.data;
 
   const [cerveza, envases, patio] = await Promise.all([

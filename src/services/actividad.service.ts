@@ -155,6 +155,16 @@ export async function listActividad(db: PrismaClient = prisma) {
     .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora))
     .slice(0, 100);
 }
+// Solo pallets activos y despachados; excluye ELIMINADO aunque el enum llegue luego con HU-09.
+const ESTADOS_VISIBLES_LOTE: ('PATIO' | 'EN_CAMARA' | 'EN_CAMION' | 'DESPACHADO' | 'ENTREGADO' | 'RESERVADO')[] = [
+  'PATIO',
+  'EN_CAMARA',
+  'EN_CAMION',
+  'DESPACHADO',
+  'ENTREGADO',
+  'RESERVADO',
+];
+
 export async function getTrazabilidadPallet(idPallet: number, db: PrismaClient = prisma) {
   const pallet = await db.pallet.findUnique({ where: { idPallet }, select: { idLote: true } });
   if (!pallet) return null;               // el controlador lo convierte en 404
@@ -167,23 +177,23 @@ export async function getTrazabilidadPallet(idPallet: number, db: PrismaClient =
        include: INCLUDE_AUDITORIA, orderBy: [{ fechaHora: 'desc' }, { idLog: 'desc' }],
      }),
      db.pallet.findMany({
-       where: { idLote: pallet.idLote },
+       where: { idLote: pallet.idLote, estado: { in: ESTADOS_VISIBLES_LOTE } },
        include: { posicionActual: { include: { posicion: { include: { bodega: true } } } } },
        orderBy: { idPallet: 'asc' },
      }),
    ]);
 
-   // TODO 1: junta movimientos.map(movimientoAEvento) y auditorias.flatMap(auditoriaAEventos)
   const historial = [...movimientos.map(movimientoAEvento), ...auditorias.flatMap(auditoriaAEventos)]
     .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora));
 
-   // TODO 2: convierte palletsLote a [{ id: String(p.idPallet), estado: mapEstadoToFrontend(p.estado),
-  const pallets = palletsLote.map(p => ({
-    id: String(p.idPallet),
-    estado: mapEstadoToFrontend(p.estado),
-    cantidad: p.posicionActual?.cantidad ?? p.cantidadProductos,
-    posicion: describirPosicion(p.posicionActual?.posicion ?? null),
-   }))
-   // TODO 3: return { movimientos: ..., palletsLote: ... }
+  const pallets = palletsLote
+    .filter(p => (p.estado as string) !== 'ELIMINADO')
+    .map(p => ({
+      id: String(p.idPallet),
+      estado: mapEstadoToFrontend(p.estado),
+      cantidad: p.posicionActual?.cantidad ?? p.cantidadProductos,
+      posicion: describirPosicion(p.posicionActual?.posicion ?? null),
+    }));
+
   return { movimientos: historial, palletsLote: pallets };
  }

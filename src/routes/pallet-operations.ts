@@ -3,6 +3,7 @@ import { listarNotasCalidad, guardarNotaCalidad, reorganizarPallets, despacharVa
 
 import { permisosPallet, obtenerEdicion, guardarEdicion } from '../controllers/pallet-edit.controller';
 import { eliminarPalletDePatio } from '../controllers/pallet-patio.controller';
+import { trazabilidadPallet } from '../controllers/trazabilidad.controller';
 
 const router = Router();
 router.get('/permisos', permisosPallet);
@@ -15,4 +16,5 @@ router.post('/:id/despacho', despacharPallet);
 router.patch('/:id', actualizarPallet);
 router.post('/:id/notas', guardarNotaCalidad);
 router.get('/:id/notas', listarNotasCalidad);
+router.get('/:id/trazabilidad', trazabilidadPallet);
 export default router;

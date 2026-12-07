@@ -5,9 +5,8 @@ import { ServiceError } from '../lib/service-error';
 export const canManagePallets = (name: string) =>
   ['jefe de planta', 'calidad', 'encargado', 'encargado de calidad'].includes(name.trim().toLowerCase());
 
-// HU-08: el historial de movimientos y los pallets del lote son para Calidad y Jefe de planta.
-export const canViewHistory = (name: string) =>
-  ['calidad', 'jefe de planta'].includes(name.trim().toLowerCase());
+// HU-08: el historial de movimientos y los pallets del lote son visibles para todos los cargos.
+export const canViewHistory = (_name?: string) => true;
 
 export async function palletPermissions(actorId: number, db: Pick<Prisma.TransactionClient, 'usuario'> = prisma) {
   const actor = await db.usuario.findUnique({ where: { idUsuario: actorId }, include: { tipoUsuario: true } });

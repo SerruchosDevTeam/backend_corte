@@ -11,11 +11,13 @@ export const patioIngresoSchema = z.object({
     return /^[0-9]{3}$/.test(sufijo) && Number(sufijo) >= 1;
   }, 'El ID de lote debe tener el formato AA-001 a AA-999 del año actual.'),
   idCerveza: z.number().int().positive(),
-  envase: z.enum(['Lata', 'Barril']),
-  cantidad: z.number().int().min(1).max(60),
-  numeroPallets: z.number().int().min(1).max(999),
+  idEnvase: z.number('El envase es obligatorio.').int().positive('El envase es obligatorio.'),
+  // El máximo depende del envase y se valida en el servicio contra la BD (CA-03).
+  cantidad: z.number('La cantidad debe ser un número entero.').int('La cantidad debe ser un número entero.').min(1, 'La cantidad debe ser al menos 1.'),
+  numeroPallets: z.number('El número de pallets debe ser un número entero.').int('El número de pallets debe ser un número entero.')
+    .min(1, 'El número de pallets debe estar entre 1 y 999.').max(999, 'El número de pallets debe estar entre 1 y 999.'),
   fechaEnvasado: z.iso.datetime(),
-  notaCalidad: z.string().trim().max(2000),
+  notaCalidad: z.string().trim().max(1000, 'La nota de calidad puede tener hasta 1000 caracteres.'),
 }).strict();
 
 export type PatioIngresoInput = z.infer<typeof patioIngresoSchema>;

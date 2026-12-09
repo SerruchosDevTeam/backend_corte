@@ -28,7 +28,7 @@ function saveCatalog(resource: 'envases' | 'cervezas', updating: boolean): Reque
     try {
       if (resource === 'envases') {
         const parsed = envaseSchema.safeParse(updating ? req.body : { ...req.body, activo: true });
-        if (!parsed.success) return sendError(res, 'Ingrese un nombre de envase válido (hasta 100 caracteres) y su estado.', 400);
+        if (!parsed.success) return sendError(res, parsed.error.issues[0]?.message ?? 'Ingrese un nombre de envase válido (hasta 100 caracteres), su cantidad máxima y su estado.', 400);
         return sendSuccess(res, await configService.saveEnvase(parsed.data, updating ? id : undefined), updating ? 200 : 201);
       }
       const parsed = cervezaSchema.safeParse(updating ? req.body : { ...req.body, activo: true });
@@ -78,6 +78,11 @@ export function changeEstado(resource: 'envases' | 'cervezas' | 'alertas'): Requ
 export const listColoresCervezas: RequestHandler = async (_req, res) => {
   try { return sendSuccess(res, await configService.listColoresCervezas()); }
   catch { return sendError(res, 'No se pudieron cargar los colores de cerveza.', 500); }
+};
+
+export const listEnvasesActivos: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await configService.listEnvases(true)); }
+  catch { return sendError(res, 'No se pudieron cargar los envases activos.', 500); }
 };
 
 export const listCervezasActivas: RequestHandler = async (_req, res) => {

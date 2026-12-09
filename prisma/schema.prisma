@@ -74,6 +74,8 @@ model TipoEnvase {
   idEnvase     Int     @id @default(autoincrement()) @map("id_envase")
   nombreEnvase String  @unique @map("nombre_envase") @db.VarChar(100)
   activo       Boolean @default(true)
+  // HU-09 CA-03: máximo de elementos por pallet; lo define el Jefe de Planta en Configuración.
+  cantidadMaxima Int   @default(60) @map("cantidad_maxima")
 
   // Relaciones
   pallets Pallet[]
@@ -91,6 +93,8 @@ model Pallet {
   fechaVencimiento  DateTime     @map("fecha_vencimiento") @db.Date
   estado            EstadoPallet @default(PATIO)
   imagen            String?      @db.Text
+  // HU-09 CA-09: bloqueo optimista; cada edición exige la versión leída y la incrementa.
+  version           Int          @default(0)
 
   // Relaciones
   lote           Lote            @relation(fields: [idLote], references: [idLote])
@@ -109,6 +113,7 @@ model NotaCalidad {
   idUsuario Int      @map("id_usuario")
   fecha     DateTime @db.DateTime(0)
   contenido String   @db.Text
+  version   Int      @default(0)
 
   // Relaciones
   pallet  Pallet  @relation(fields: [idPallet], references: [idPallet], onDelete: Cascade)

@@ -207,10 +207,10 @@ async function main() {
     data: { nombreCerveza: 'Kombucha', vidaUtil: 45, horasMaxFueraACamara: 12 },
   });
 
-  const barrilEuro = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Barril Euro' } });
-  const barrilSlim = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Barril Slim' } });
-  const cajaLatas = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Caja Latas' } });
-  const petainer = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Petainer' } });
+  const barrilEuro = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Barril Euro', cantidadMaxima: 16 } });
+  const barrilSlim = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Barril Slim', cantidadMaxima: 14 } });
+  const cajaLatas = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Caja Latas', cantidadMaxima: 72 } });
+  const petainer = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Petainer', cantidadMaxima: 72 } });
 
   // ── 6. Lotes ───────────────────────────────────────────────────────────────
 

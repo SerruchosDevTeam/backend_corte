@@ -109,9 +109,11 @@ test('HU-12 MySQL: edición individual y masiva, concurrencia y reglas de cámar
           notas: [{ idNota: notaOriginal.idNota, idPallet: id, contenidoOriginal: notaOriginal.contenido, contenido: 'Nota corregida' }],
         };
         await editPallet(actor.idUsuario, id, editarNota, client);
-        assert.deepEqual(await tx.notaCalidad.findUnique({ where: { idNota: notaOriginal.idNota } }), { ...notaOriginal, contenido: 'Nota corregida' });
+        assert.deepEqual(await tx.notaCalidad.findUnique({ where: { idNota: notaOriginal.idNota } }), { ...notaOriginal, contenido: 'Nota corregida', version: notaOriginal.version + 1 });
+        // CA-09: la edición sube la versión del pallet en la BD.
+        assert.equal((await tx.pallet.findUniqueOrThrow({ where: { idPallet: id } })).version > 0, true);
         assert.deepEqual(await tx.notaCalidad.findMany({ where: { idPallet: id, idNota: { not: notaOriginal.idNota } } }), otrasNotas);
-        await assert.rejects(editPallet(actor.idUsuario, id, editarNota, client), (e: any) => e.status === 409 && /nota/.test(e.message));
+        await assert.rejects(editPallet(actor.idUsuario, id, editarNota, client), (e: any) => e.status === 409 && /cambió/.test(e.message));
         // Una edición de lote puede corregir notas de varios pallets sin mezclarlas.
         await agregarNotaCalidad(actor.idUsuario, sibling.idPallet, 'Nota del segundo pallet', client);
         const loteNotas = await getPalletEdit(actor.idUsuario, id, client);

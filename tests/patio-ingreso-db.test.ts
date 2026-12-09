@@ -29,7 +29,7 @@ test('MySQL: cinco pallets de Patio se guardan juntos y la prueba revierte sus e
           $transaction: async (callback: (inner: typeof tx) => Promise<unknown>) => callback(tx),
         } as unknown as PrismaClient;
         const result = await createPatioIngreso(actor.idUsuario, {
-          codigoLote, idCerveza: cerveza.idCerveza, envase: 'Barril',
+          codigoLote, idCerveza: cerveza.idCerveza, idEnvase: envases.find(envase => envase.nombreEnvase.toLowerCase().includes('barril'))!.idEnvase,
           cantidad: 12, numeroPallets: 5, fechaEnvasado: new Date().toISOString(),
           notaCalidad: 'Prueba reversible',
         }, client);
@@ -44,7 +44,7 @@ test('MySQL: cinco pallets de Patio se guardan juntos y la prueba revierte sus e
         assert.equal(await tx.auditoria.count({ where: { entidad: 'pallet', accion: 'INGRESO_PATIO', idEntidad: { in: ids } } }), 5);
         assert.equal(await tx.notaCalidad.count({ where: { idPallet: { in: ids } } }), 5);
         const second = await createPatioIngreso(actor.idUsuario, {
-          codigoLote, idCerveza: cerveza.idCerveza, envase: 'Barril',
+          codigoLote, idCerveza: cerveza.idCerveza, idEnvase: envases.find(envase => envase.nombreEnvase.toLowerCase().includes('barril'))!.idEnvase,
           cantidad: 8, numeroPallets: 2, fechaEnvasado: new Date(Date.now() + 86400000).toISOString(),
           notaCalidad: 'Segundo ingreso del mismo lote',
         }, client);

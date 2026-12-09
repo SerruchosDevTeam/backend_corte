@@ -12,10 +12,10 @@ export const palletEditSchema = z.object({
     .min(1, 'La cantidad debe ser un número entero entre 1 y 60.')
     .max(60, 'La cantidad debe ser un número entero entre 1 y 60.'),
   fechaEnvasado: z.iso.date('La fecha de envase no es válida.'),
-  nota: z.string('La nota no es válida.').trim().max(2000, 'La nota puede tener hasta 2000 caracteres.').default(''),
+  nota: z.string('La nota no es válida.').trim().max(1000, 'La nota puede tener hasta 1000 caracteres.').default(''),
   notas: z.array(z.object({
     idNota: z.number().int().positive(), idPallet: z.number().int().positive(),
-    contenidoOriginal: z.string().max(2000), contenido: z.string().trim().min(1).max(2000),
+    contenidoOriginal: z.string().max(2000), contenido: z.string().trim().min(1, 'La nota no puede quedar vacía.').max(1000, 'La nota puede tener hasta 1000 caracteres.'),
   }).strict()).default([]),
 }).strict().superRefine((data, ctx) => {
   const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());

@@ -38,7 +38,7 @@ export const actualizarPallet: RequestHandler = async (req, res) => {
 export const guardarNotaCalidad: RequestHandler = async (req, res) => {
   const id = palletIdSchema.safeParse(Number(req.params.id));
   const data = notaCalidadSchema.safeParse(req.body);
-  if (!id.success || !data.success) return sendError(res, 'Indica un pallet válido y una nota de entre 1 y 2000 caracteres.', 400);
+  if (!id.success || !data.success) return sendError(res, 'Indica un pallet válido y una nota de entre 1 y 1000 caracteres.', 400);
   try { return sendSuccess(res, await agregarNotaCalidad(req.user!.idUsuario, id.data, data.data.nota), 201); }
   catch (error) { return failure(res, error); }
 };

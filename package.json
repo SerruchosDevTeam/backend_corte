@@ -19,7 +19,8 @@
     "postinstall": "prisma generate",
     "test": "node --import tsx --test tests/*.test.ts",
     "db:remove-pallet-edit-overrides": "tsx scripts/remove-pallet-edit-overrides.ts",
-    "db:estado-eliminado": "tsx scripts/agregar-estado-eliminado.ts"
+    "db:estado-eliminado": "tsx scripts/agregar-estado-eliminado.ts",
+    "db:limites-envase": "tsx scripts/agregar-limites-envase.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

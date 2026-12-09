@@ -258,6 +258,18 @@ lógico `Eliminado de Patio`. Conserva el pallet, lote, notas, alertas y movimie
 anteriores. No elimina la posición del catálogo. El historial muestra una sola
 eliminación, sin contarla como despacho ni duplicarla con la auditoría.
 
+### Máximo por envase y bloqueo de versión (HU-09 CA-03 y CA-09)
+
+Agrega `tipo_envase.cantidad_maxima` (valores iniciales: Caja Latas 72, Barril Slim 14,
+Barril Euro 16, Petainer 72; el Jefe de Planta los edita en Configuración) y la columna
+`version` de `pallet` y `nota_calidad`. Es aditivo e idempotente, sin reset ni seed:
+
+```sh
+pnpm run db:limites-envase --comprobar
+pnpm run db:limites-envase
+pnpm run db:generate
+```
+
 ### Actualizar el enum en una base existente
 
 Configurar `DATABASE_URL` para la base de destino y ejecutar desde backend:

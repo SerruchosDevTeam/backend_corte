@@ -48,7 +48,8 @@ test('HU-09 MySQL: eliminar conserva pallet, notas, alertas y movimientos; rollb
       assert.equal(actividad.filter(e => e.lote === lote.codigoLote && e.tipo === 'Eliminación').length, 1);
       const trazabilidad = await getTrazabilidadPallet(idPallet, tx as any);
       assert.equal(trazabilidad?.movimientos.filter(e => e.tipo === 'Eliminación').length, 1);
-      assert.ok(trazabilidad?.palletsLote.some(p => p.id === String(idPallet) && p.estado === 'Eliminado'));
+      // CA-12: un pallet ELIMINADO no aparece en «Pallets del lote».
+      assert.equal(trazabilidad?.palletsLote.some(p => p.id === String(idPallet)), false);
       await assert.rejects(eliminarPalletPatio(actor.idUsuario, idPallet, client), (e: any) => e.status === 409);
       assert.equal(await tx.movimiento.count({ where: { idPallet } }), 2);
       throw rollback;

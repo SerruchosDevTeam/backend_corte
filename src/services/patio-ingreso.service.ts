@@ -3,8 +3,6 @@ import { prisma } from '../lib/prisma';
 import { ServiceError, prismaErrorCode } from '../lib/service-error';
 import { patioIngresoSchema } from '../schemas/patio-ingreso.schema';
 
-const normalizar = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-
 export async function createPatioIngreso(actorId: number, raw: unknown, db: PrismaClient = prisma) {
   const parsed = patioIngresoSchema.safeParse(raw);
   if (!parsed.success) {
@@ -13,13 +11,15 @@ export async function createPatioIngreso(actorId: number, raw: unknown, db: Pris
   }
   const input = parsed.data;
 
-  const [cerveza, envases, patio] = await Promise.all([
+  const [cerveza, envase, patio] = await Promise.all([
     db.tipoCerveza.findFirst({ where: { idCerveza: input.idCerveza, activo: true } }),
-    db.tipoEnvase.findMany({ where: { activo: true } }),
+    db.tipoEnvase.findFirst({ where: { idEnvase: input.idEnvase, activo: true } }),
     db.bodega.findFirst({ where: { tipo: 'PATIO' } }),
   ]);
-  const envase = envases.find(item => normalizar(item.nombreEnvase).includes(normalizar(input.envase)));
   if (!cerveza || !envase) throw new ServiceError('La cerveza o el envase ya no está disponible.', 400);
+  if (input.cantidad > envase.cantidadMaxima) {
+    throw new ServiceError(`Datos de ingreso inválidos: cantidad: debe estar entre 1 y ${envase.cantidadMaxima} para ${envase.nombreEnvase}.`, 400);
+  }
   if (!patio) throw new ServiceError('El Patio no está configurado en la base de datos.', 409);
 
   const fechaEnvasado = new Date(input.fechaEnvasado);

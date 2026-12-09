@@ -45,7 +45,7 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
             select: { estado: true, tipoUsuario: { select: { nombreTipo: true } } },
         });
         if (!user?.estado) {
-            sendError(res, 'Tu cuenta está inactiva. Contacta al Jefe de planta.', 403);
+            sendError(res, 'Tu cuenta está inactiva. Contacta al Jefe de Planta.', 403);
             return;
         }
         req.user = decoded;

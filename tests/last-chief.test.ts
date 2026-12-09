@@ -35,7 +35,7 @@ test('último jefe: desactivación y cambio de cargo protegidos', async () => {
       assert.equal(options.isolationLevel, 'Serializable'); return operation(tx);
     }) as any;
     let res = await call('patch', '/:id/estado', { estado: false });
-    assert.equal(res.code, 409); assert.match(res.body.error, /último jefe de planta activo/); assert.equal(writes, 0);
+    assert.equal(res.code, 409); assert.match(res.body.error, /último Jefe de Planta activo/); assert.equal(writes, 0);
     const form = { rut: '123456789', nombre: 'Jefe', apellido: 'Prueba', correo: 'jefe@example.com', telefono: '', id_tipo_usuario: 'Ayudante', estado: true };
     res = await call('put', '/:id', form); assert.equal(res.code, 409); assert.equal(writes, 0);
     res = await call('put', '/:id', { ...form, id_tipo_usuario: 'Jefe de plata', estado: false }); assert.equal(res.code, 409);

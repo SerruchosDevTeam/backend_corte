@@ -15,7 +15,7 @@ export async function protectLastChief(tx: Prisma.TransactionClient, current: {
   });
   const activeChiefs = roles.reduce((total, role) => total + (isPlantChief(role.nombreTipo) ? role._count.usuarios : 0), 0);
   if (activeChiefs <= 1) {
-    throw new UserChangeError('No se puede desactivar ni cambiar el cargo del último jefe de planta activo. Debe permanecer al menos un jefe de planta activo en el sistema.');
+    throw new UserChangeError('No se puede desactivar ni cambiar el cargo del último Jefe de Planta activo. Debe permanecer al menos un jefe de planta activo en el sistema.');
   }
 }
 

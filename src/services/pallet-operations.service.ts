@@ -38,7 +38,7 @@ export async function palletOperation(actorId: number, operation:
     const actor = await tx.usuario.findUnique({ where: { idUsuario: actorId }, include: { tipoUsuario: true } });
     if (!actor?.estado) throw new PalletOperationError('La cuenta no está activa.', 403);
     if (operation.kind === 'move' && operation.moves.length && !canManagePallets(actor.tipoUsuario.nombreTipo)) {
-      // Los usuarios activos pueden registrar notas, pero solo Jefe de Planta y Encargado de calidad reorganizan.
+      // Los usuarios activos pueden registrar notas, pero y todos los cargos reorganizan (HU-12 CA-04).
       if (!operation.nota || operation.expected) throw new PalletOperationError('Tu cargo no tiene permiso para reorganizar la cámara.', 403);
     }
     if (operation.kind === 'layout' && !canManagePallets(actor.tipoUsuario.nombreTipo)) {

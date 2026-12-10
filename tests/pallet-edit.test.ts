@@ -20,11 +20,11 @@ test('HU-12: IDs, estado y ubicación están protegidos; valida fechas y cantida
 });
 
 test('HU-12: permisos reales y bloqueo de pallets que ya salieron', async () => {
-  for (const role of ['Jefe de planta', 'Calidad', 'Encargado']) assert.ok(canManagePallets(role));
-  // CA-14: Encargado puede reorganizar pero no editar ni eliminar.
+  // HU-12 CA-04: todos los cargos reorganizan.
+  for (const role of ['Jefe de planta', 'Encargado de calidad', 'Ayudante', 'Operario', 'Personal de reparto']) assert.ok(canManagePallets(role), role);
+  // CA-14: solo Encargado de calidad y Jefe de planta editan y eliminan.
   for (const role of ['Jefe de planta', 'Encargado de calidad', 'Calidad']) assert.ok(canEditPallets(role), role);
   for (const role of ['Encargado', 'Ayudante', 'Operario', 'Personal de reparto']) assert.equal(canEditPallets(role), false, role);
-  for (const role of ['Ayudante', 'Operario', 'Personal de reparto']) assert.equal(canManagePallets(role), false);
   const actor = { estado: true, tipoUsuario: { nombreTipo: 'Ayudante' } };
   const tx = { usuario: { findUnique: async () => actor }, pallet: { findUnique: async () => ({ estado: 'EN_CAMION' }) } };
   const client = { $transaction: async (fn: any) => fn(tx) } as any;

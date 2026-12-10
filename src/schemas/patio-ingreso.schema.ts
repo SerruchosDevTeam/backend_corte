@@ -16,7 +16,10 @@ export const patioIngresoSchema = z.object({
   cantidad: z.number('La cantidad debe ser un número entero.').int('La cantidad debe ser un número entero.').min(1, 'La cantidad debe ser al menos 1.'),
   numeroPallets: z.number('El número de pallets debe ser un número entero.').int('El número de pallets debe ser un número entero.')
     .min(1, 'El número de pallets debe estar entre 1 y 999.').max(999, 'El número de pallets debe estar entre 1 y 999.'),
-  fechaEnvasado: z.iso.datetime(),
+  fechaEnvasado: z.iso.datetime('La fecha de envasado no es válida.').refine(
+    // Vale un instante ya pasado o un día que no supera el de hoy en Chile (el formulario envía el mediodía UTC del día elegido).
+    value => Date.parse(value) <= Date.now() || value.slice(0, 10) <= new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date()),
+    'La fecha de envasado no puede ser futura.'),
   notaCalidad: z.string().trim().max(1000, 'La nota de calidad puede tener hasta 1000 caracteres.'),
 }).strict();
 

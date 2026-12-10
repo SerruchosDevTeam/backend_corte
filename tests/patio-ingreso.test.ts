@@ -180,3 +180,12 @@ test('HU09-CA-03: nota de calidad de hasta 1000 caracteres; 1001 se rechaza indi
   await assert.rejects(createPatioIngreso(7, { ...input, notaCalidad: 'a'.repeat(1001) }, {} as any),
     (error: any) => error.status === 400 && /notaCalidad/.test(error.message));
 });
+
+test('HU09-CA-01: la fecha de envasado puede ser hoy o anterior, nunca futura', async () => {
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+  const manana = new Date(Date.now() + 2 * 86400000).toISOString();
+  assert.equal(patioIngresoSchema.safeParse({ ...input, fechaEnvasado: `${hoy}T12:00:00.000Z` }).success, true);
+  assert.equal(patioIngresoSchema.safeParse({ ...input, fechaEnvasado: '2026-01-02T12:00:00.000Z' }).success, true);
+  await assert.rejects(createPatioIngreso(7, { ...input, fechaEnvasado: manana }, {} as any),
+    (error: any) => error.status === 400 && /fechaEnvasado: La fecha de envasado no puede ser futura/.test(error.message));
+});

@@ -45,7 +45,7 @@ test('MySQL: cinco pallets de Patio se guardan juntos y la prueba revierte sus e
         assert.equal(await tx.notaCalidad.count({ where: { idPallet: { in: ids } } }), 5);
         const second = await createPatioIngreso(actor.idUsuario, {
           codigoLote, idCerveza: cerveza.idCerveza, idEnvase: envases.find(envase => envase.nombreEnvase.toLowerCase().includes('barril'))!.idEnvase,
-          cantidad: 8, numeroPallets: 2, fechaEnvasado: new Date(Date.now() + 86400000).toISOString(),
+          cantidad: 8, numeroPallets: 2, fechaEnvasado: new Date(Date.now() - 86400000).toISOString(),
           notaCalidad: 'Segundo ingreso del mismo lote',
         }, client);
         const secondIds = second.rows.map(row => row.id);

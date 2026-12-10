@@ -261,7 +261,7 @@ eliminación, sin contarla como despacho ni duplicarla con la auditoría.
 ### Máximo por envase y bloqueo de versión (HU-09 CA-03 y CA-09)
 
 Agrega `tipo_envase.cantidad_maxima` (valores iniciales: Caja Latas 72, Barril Slim 14,
-Barril Euro 16, Petainer 72; el Jefe de Planta los edita en Configuración) y la columna
+Barril Euro 16, Petainer 9; el Jefe de Planta los edita en Configuración) y la columna
 `version` de `pallet` y `nota_calidad`. Es aditivo e idempotente, sin reset ni seed:
 
 ```sh

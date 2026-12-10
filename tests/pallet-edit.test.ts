@@ -34,3 +34,9 @@ test('HU-12: permisos reales y bloqueo de pallets que ya salieron', async () => 
   actor.estado = false;
   await assert.rejects(getPalletEdit(1, 10, client), (e: any) => e.status === 403);
 });
+
+test('HU-09 CA-03/CA-07: el esquema no fija un tope de 60; el máximo lo pone el envase', () => {
+  assert.ok(palletEditSchema.safeParse({ ...input, cantidad: 72 }).success);
+  assert.ok(!palletEditSchema.safeParse({ ...input, cantidad: 0 }).success);
+  assert.ok(!palletEditSchema.safeParse({ ...input, cantidad: 1.5 }).success);
+});

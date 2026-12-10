@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 
 // Aditivo e idempotente: no borra ni recarga datos. Uso: pnpm db:limites-envase [--comprobar]
 const prisma = new PrismaClient();
-const iniciales: [string, number][] = [['Caja Latas', 72], ['Barril Slim', 14], ['Barril Euro', 16], ['Petainer', 72]];
+const iniciales: [string, number][] = [['Caja Latas', 72], ['Barril Slim', 14], ['Barril Euro', 16], ['Petainer', 9]];
 
 async function existe(tabla: string, columna: string) {
   const filas = await prisma.$queryRaw<unknown[]>`

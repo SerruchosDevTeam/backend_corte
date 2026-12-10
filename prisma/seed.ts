@@ -210,7 +210,7 @@ async function main() {
   const barrilEuro = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Barril Euro', cantidadMaxima: 16 } });
   const barrilSlim = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Barril Slim', cantidadMaxima: 14 } });
   const cajaLatas = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Caja Latas', cantidadMaxima: 72 } });
-  const petainer = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Petainer', cantidadMaxima: 72 } });
+  const petainer = await prisma.tipoEnvase.create({ data: { nombreEnvase: 'Petainer', cantidadMaxima: 9 } });
 
   // ── 6. Lotes ───────────────────────────────────────────────────────────────
 

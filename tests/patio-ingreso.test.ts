@@ -4,9 +4,9 @@ import { Prisma } from '@prisma/client';
 import { createPatioIngreso } from '../src/services/patio-ingreso.service';
 import { patioIngresoSchema } from '../src/schemas/patio-ingreso.schema';
 
-const anio = new Intl.DateTimeFormat('en-US', { year: '2-digit', timeZone: 'America/Santiago' }).format(new Date());
+const anio = new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: 'America/Santiago' }).formatToParts(new Date()).find(part => part.type === 'year')!.value.slice(-2);
 const input = {
-  codigoLote: `${anio}-501`, idCerveza: 4, envase: 'Barril' as const,
+  codigoLote: `${anio}-501`, idCerveza: 4, idEnvase: 2,
   cantidad: 32, numeroPallets: 5, fechaEnvasado: '2026-10-20T12:00:00.000Z',
   notaCalidad: 'Lote revisado',
 };
@@ -26,7 +26,7 @@ test('ingreso de Patio: crea cinco pallets del mismo lote y cinco filas visibles
   };
   const db = {
     tipoCerveza: { findFirst: async () => ({ idCerveza: 4, nombreCerveza: 'Stout', vidaUtil: 180 }) },
-    tipoEnvase: { findMany: async () => [{ idEnvase: 2, nombreEnvase: 'Barril Euro 30L' }] },
+    tipoEnvase: { findFirst: async () => ({ idEnvase: 2, nombreEnvase: 'Barril Euro 30L', cantidadMaxima: 60 }) },
     bodega: { findFirst: async () => ({ idBodega: 3, nombre: 'El Patio' }) },
     $transaction: async (callback: any) => callback(tx),
   } as any;
@@ -69,7 +69,7 @@ test('ingreso de Patio: reutiliza un lote existente en Patio o Cámara sin vincu
   };
   const db = {
     tipoCerveza: { findFirst: async () => ({ idCerveza: 4, nombreCerveza: 'Stout', vidaUtil: 180 }) },
-    tipoEnvase: { findMany: async () => [{ idEnvase: 2, nombreEnvase: 'Barril Euro 30L' }] },
+    tipoEnvase: { findFirst: async () => ({ idEnvase: 2, nombreEnvase: 'Barril Euro 30L', cantidadMaxima: 60 }) },
     bodega: { findFirst: async () => ({ idBodega: 3, nombre: 'El Patio' }) },
     $transaction: async (callback: any) => callback(tx),
   } as any;
@@ -88,7 +88,7 @@ test('ingreso de Patio: rechaza otra cerveza para el mismo lote sin crear pallet
   let creations = 0;
   const db = {
     tipoCerveza: { findFirst: async () => ({ idCerveza: 4, nombreCerveza: 'Stout', vidaUtil: 180 }) },
-    tipoEnvase: { findMany: async () => [{ idEnvase: 2, nombreEnvase: 'Barril Euro' }] },
+    tipoEnvase: { findFirst: async () => ({ idEnvase: 2, nombreEnvase: 'Barril Euro', cantidadMaxima: 60 }) },
     bodega: { findFirst: async () => ({ idBodega: 3, nombre: 'Patio' }) },
     $transaction: async (callback: any) => callback({
       lote: { upsert: async () => ({ idLote: 17, codigoLote: input.codigoLote, idCerveza: 1, fechaProducida: new Date() }) },
@@ -105,7 +105,6 @@ test('ingreso de Patio: acepta datos sin imágenes y rechaza fotos en la solicit
   assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `${anio}-999` }).success, true);
   for (const bad of [
     { ...input, numeroPallets: 0 },
-    { ...input, cantidad: 61 },
     { ...input, fotos: ['data:image/png;base64,aGVsbG8='] },
     { ...input, fotos: [] },
     ...[`${anio}-000`, `${anio}-A01`, `${anio}-01A`, `${anio}-12`, `${anio}-1000`,
@@ -119,7 +118,7 @@ test('ingreso de Patio: valida límites, enteros, campos y fecha antes de accede
     { codigoLote: '   ' }, { codigoLote: 'a'.repeat(51) },
     { numeroPallets: 1000 }, { numeroPallets: 1.5 },
     { cantidad: 0 }, { cantidad: 2.5 }, { idCerveza: 0 },
-    { fechaEnvasado: 'fecha inválida' }, { notaCalidad: 'a'.repeat(2001) },
+    { fechaEnvasado: 'fecha inválida' }, { notaCalidad: 'a'.repeat(1001) },
   ]) await assert.rejects(createPatioIngreso(7, { ...input, ...changes }, {} as any),
     (error: any) => error.status === 400);
   for (const numeroPallets of [1, 999]) {
@@ -131,7 +130,7 @@ test('ingreso de Patio: informa configuración ausente y conflictos de concurren
   let transactions = 0;
   const db = {
     tipoCerveza: { findFirst: async () => ({ idCerveza: 4, nombreCerveza: 'Stout', vidaUtil: 120 }) },
-    tipoEnvase: { findMany: async () => [{ idEnvase: 2, nombreEnvase: 'Barril Euro' }] },
+    tipoEnvase: { findFirst: async () => ({ idEnvase: 2, nombreEnvase: 'Barril Euro', cantidadMaxima: 60 }) },
     bodega: { findFirst: async (): Promise<any> => null },
     $transaction: async () => { transactions++; throw new Prisma.PrismaClientKnownRequestError('Duplicado', { code: 'P2002', clientVersion: '5.22.0' }); },
   } as any;
@@ -142,4 +141,51 @@ test('ingreso de Patio: informa configuración ausente y conflictos de concurren
   db.tipoCerveza.findFirst = async () => null;
   await assert.rejects(createPatioIngreso(7, input, db), (error: any) => error.status === 400);
   assert.equal(transactions, 1);
+});
+
+test('ingreso de Patio: el año del lote contiene solo dígitos, sin literales de Intl', () => {
+  assert.match(anio, /^\d{2}$/);
+  assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `${anio}-064` }).success, true);
+  assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `’${anio}-064` }).success, false);
+});
+
+// HU-09 CA-03: el máximo por pallet sale de la BD (tipo_envase.cantidad_maxima), no del código.
+const dbConMaximo = (cantidadMaxima: number) => {
+  let creaciones = 0;
+  const tx = {
+    lote: { upsert: async ({ create }: any) => ({ idLote: 1, ...create }) },
+    posicion: { upsert: async () => ({ idPosicion: 8 }) },
+    pallet: { create: async () => ({ idPallet: ++creaciones }) },
+    palletPosicion: { createMany: async () => {} }, auditoria: { createMany: async () => {} }, notaCalidad: { createMany: async () => {} },
+  };
+  return { creaciones: () => creaciones, db: {
+    tipoCerveza: { findFirst: async () => ({ idCerveza: 4, nombreCerveza: 'Stout', vidaUtil: 180 }) },
+    tipoEnvase: { findFirst: async () => ({ idEnvase: 2, nombreEnvase: 'Barril Slim', cantidadMaxima }) },
+    bodega: { findFirst: async () => ({ idBodega: 3, nombre: 'El Patio' }) },
+    $transaction: async (callback: any) => callback(tx),
+  } as any };
+};
+
+test('HU09-CA-03: acepta el borde del máximo del envase y rechaza uno más indicando el campo', async () => {
+  const ok = dbConMaximo(14);
+  assert.equal((await createPatioIngreso(7, { ...input, cantidad: 14, numeroPallets: 1 }, ok.db)).rows.length, 1);
+  const fuera = dbConMaximo(14);
+  await assert.rejects(createPatioIngreso(7, { ...input, cantidad: 15 }, fuera.db),
+    (error: any) => error.status === 400 && /cantidad: debe estar entre 1 y 14 para Barril Slim/.test(error.message));
+  assert.equal(fuera.creaciones(), 0);
+});
+
+test('HU09-CA-03: nota de calidad de hasta 1000 caracteres; 1001 se rechaza indicando el campo', async () => {
+  assert.equal(patioIngresoSchema.safeParse({ ...input, notaCalidad: 'a'.repeat(1000) }).success, true);
+  await assert.rejects(createPatioIngreso(7, { ...input, notaCalidad: 'a'.repeat(1001) }, {} as any),
+    (error: any) => error.status === 400 && /notaCalidad/.test(error.message));
+});
+
+test('HU09-CA-01: la fecha de envasado puede ser hoy o anterior, nunca futura', async () => {
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+  const manana = new Date(Date.now() + 2 * 86400000).toISOString();
+  assert.equal(patioIngresoSchema.safeParse({ ...input, fechaEnvasado: `${hoy}T12:00:00.000Z` }).success, true);
+  assert.equal(patioIngresoSchema.safeParse({ ...input, fechaEnvasado: '2026-01-02T12:00:00.000Z' }).success, true);
+  await assert.rejects(createPatioIngreso(7, { ...input, fechaEnvasado: manana }, {} as any),
+    (error: any) => error.status === 400 && /fechaEnvasado: La fecha de envasado no puede ser futura/.test(error.message));
 });

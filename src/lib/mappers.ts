@@ -13,6 +13,7 @@ const ESTADO_MAP: Record<EstadoPallet, string> = {
   DESPACHADO: 'Despachado',
   ENTREGADO: 'Entregado',
   RESERVADO: 'Reservado',
+  ELIMINADO: 'Eliminado',
 };
 
 export const mapEstadoToFrontend = (estado: EstadoPallet): string =>

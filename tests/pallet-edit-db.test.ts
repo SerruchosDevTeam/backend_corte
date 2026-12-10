@@ -100,6 +100,29 @@ test('HU-12 MySQL: edición individual y masiva, concurrencia y reglas de cámar
         const detalleBodega = await getWarehousePalletDetail(actor.idUsuario, id, 'CAMARA_FRIO_2', tx as any);
         assert.ok(detalleBodega.notas.some(nota => nota.contenido === 'Nota Bodega 2'));
         await assert.rejects(getWarehousePalletDetail(actor.idUsuario, id, 'PATIO', tx as any), (e: any) => e.status === 404);
+        // Corregir una nota conserva su ID, autor y fecha; otra nota no cambia.
+        const notaOriginal = await tx.notaCalidad.findFirstOrThrow({ where: { idPallet: id } });
+        const otrasNotas = await tx.notaCalidad.findMany({ where: { idPallet: id, idNota: { not: notaOriginal.idNota } } });
+        const paraNotas = await getPalletEdit(actor.idUsuario, id, client);
+        const editarNota = { ...beerEdit, alcance: 'pallet' as const, revision: paraNotas.pallet.revision,
+          idEnvase: paraNotas.pallet.idEnvase, cantidad: 8, fechaEnvasado: '2025-12-19',
+          notas: [{ idNota: notaOriginal.idNota, idPallet: id, contenidoOriginal: notaOriginal.contenido, contenido: 'Nota corregida' }],
+        };
+        await editPallet(actor.idUsuario, id, editarNota, client);
+        assert.deepEqual(await tx.notaCalidad.findUnique({ where: { idNota: notaOriginal.idNota } }), { ...notaOriginal, contenido: 'Nota corregida', version: notaOriginal.version + 1 });
+        // CA-09: la edición sube la versión del pallet en la BD.
+        assert.equal((await tx.pallet.findUniqueOrThrow({ where: { idPallet: id } })).version > 0, true);
+        assert.deepEqual(await tx.notaCalidad.findMany({ where: { idPallet: id, idNota: { not: notaOriginal.idNota } } }), otrasNotas);
+        await assert.rejects(editPallet(actor.idUsuario, id, editarNota, client), (e: any) => e.status === 409 && /cambió/.test(e.message));
+        // Una edición de lote puede corregir notas de varios pallets sin mezclarlas.
+        await agregarNotaCalidad(actor.idUsuario, sibling.idPallet, 'Nota del segundo pallet', client);
+        const loteNotas = await getPalletEdit(actor.idUsuario, id, client);
+        const notasLote = loteNotas.notas.filter(n => n.idNota === notaOriginal.idNota || n.idPallet === sibling.idPallet)
+          .map(n => ({ idNota: n.idNota, idPallet: n.idPallet, contenidoOriginal: n.contenido, contenido: `Corregida #${n.idPallet}` }));
+        await editPallet(actor.idUsuario, id, { ...editarNota, alcance: 'lote', revisionLote: loteNotas.lote.revision,
+          revision: loteNotas.pallet.revision, notas: notasLote,
+        }, client);
+        for (const nota of notasLote) assert.equal((await tx.notaCalidad.findUniqueOrThrow({ where: { idNota: nota.idNota } })).contenido, nota.contenido);
         throw rollback;
       }, { timeout: 20000 }), e => e === rollback);
       assert.ok(id);

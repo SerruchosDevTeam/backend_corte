@@ -36,3 +36,23 @@ test('historial: muestra ediciones y eliminaciones con su detalle y omite la aud
   assert.equal(actividad[2].unidad, 'cajas');
   assert.ok(actividad.every(item => item.usuario === 'Marcela Soto'));
 });
+
+test('la baja con movimiento y auditoría aparece una sola vez y no cuenta como despacho', async () => {
+  const fechaHora = new Date('2026-11-22T15:00:00Z');
+  const usuario = { nombre: 'Marcela', apellidoPaterno: 'Soto' };
+  const db = {
+    movimiento: { findMany: async () => [{
+      idMovimiento: 10, idPallet: 145, idPosicionOrigen: 8, idPosicionDestino: null,
+      destino: 'Eliminado de Patio', fechaMovimiento: fechaHora, cantidad: 32, usuario,
+      pallet: { lote: { codigoLote: '26-667', tipoCerveza: { nombreCerveza: 'Stout' } } },
+    }] },
+    auditoria: { findMany: async () => [{ idLog: 99, idEntidad: 145, accion: 'ELIMINAR', fechaHora, usuario,
+      detalle: JSON.stringify({ lote: '26-667', estilo: 'Stout', envase: 'Barril', cantidad: 32 }),
+    }] },
+  } as any;
+  const actividad = await listActividad(db);
+  assert.equal(actividad.length, 1);
+  assert.equal(actividad[0].tipo, 'Eliminación');
+  assert.equal(actividad[0].cantidad, 32);
+  assert.match(actividad[0].descripcion, /#145 marcado como Eliminado/);
+});

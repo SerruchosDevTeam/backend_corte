@@ -32,9 +32,9 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
       upsert: async ({ where, create, update }: any) => { const row = colors.has(where.clave) ? { ...colors.get(where.clave), ...update } : create; colors.set(where.clave, row); return row; },
     } })) as any;
     assert.equal((await call('get', '/envases')).body.data[0].activo, false);
-    let result = await call('post', '/envases', { nombreEnvase: ' Botella ', activo: true });
+    let result = await call('post', '/envases', { nombreEnvase: ' Botella ', cantidadMaxima: 24, activo: true });
     assert.equal(result.code, 201); assert.equal(result.body.data.nombreEnvase, 'Botella');
-    result = await call('put', '/envases/:id', { nombreEnvase: 'Botella 330', activo: false }, { id: '8' });
+    result = await call('put', '/envases/:id', { nombreEnvase: 'Botella 330', cantidadMaxima: 24, activo: false }, { id: '8' });
     assert.equal(result.body.data.activo, false);
     const cerveza = { nombreCerveza: 'Porter', vidaUtil: 180, horasMaxFueraACamara: 48, activo: true };
     assert.equal((await call('post', '/cervezas', cerveza)).code, 201);
@@ -58,16 +58,19 @@ test('configuración: catálogos, validación, errores y acceso', async () => {
     assert.deepEqual(activeQuery.where, { activo: true });
     assert.equal(active.body.data.length, 1); assert.equal(active.body.data[0].nombreCerveza, 'Porter');
     for (const color of ['red', '#fff', '#ffffff00', 'url(test)', null]) assert.equal((await call('post', '/cervezas', { ...cerveza, color })).code, 400);
-    assert.equal((await call('post', '/envases', { nombreEnvase: 'Nuevo', activo: false })).body.data.activo, true);
+    assert.equal((await call('post', '/envases', { nombreEnvase: 'Nuevo', cantidadMaxima: 30, activo: false })).body.data.activo, true);
     const beforeValidation = writes;
     for (const vidaUtil of [0, -1, 1.5, '180', 2147483648]) assert.equal((await call('post', '/cervezas', { ...cerveza, vidaUtil })).code, 400);
-    assert.equal((await call('post', '/envases', { nombreEnvase: ' ', activo: true })).code, 400);
-    assert.equal((await call('put', '/envases/:id', { nombreEnvase: 'Botella', activo: true }, { id: '-1' })).code, 400);
+    assert.equal((await call('post', '/envases', { nombreEnvase: ' ', cantidadMaxima: 30, activo: true })).code, 400);
+    // HU-09 CA-03: la cantidad máxima por envase es obligatoria y positiva.
+    assert.equal((await call('post', '/envases', { nombreEnvase: 'Sin máximo', activo: true })).code, 400);
+    assert.equal((await call('post', '/envases', { nombreEnvase: 'Cero', cantidadMaxima: 0, activo: true })).code, 400);
+    assert.equal((await call('put', '/envases/:id', { nombreEnvase: 'Botella', cantidadMaxima: 30, activo: true }, { id: '-1' })).code, 400);
     assert.equal(writes, beforeValidation);
     prisma.tipoEnvase.create = (async () => { throw new Prisma.PrismaClientKnownRequestError('duplicate', { code: 'P2002', clientVersion: '5.22.0' }); }) as any;
-    assert.equal((await call('post', '/envases', { nombreEnvase: 'Botella', activo: true })).code, 409);
+    assert.equal((await call('post', '/envases', { nombreEnvase: 'Botella', cantidadMaxima: 30, activo: true })).code, 409);
     prisma.tipoEnvase.update = (async () => { throw new Prisma.PrismaClientKnownRequestError('missing', { code: 'P2025', clientVersion: '5.22.0' }); }) as any;
-    assert.equal((await call('put', '/envases/:id', { nombreEnvase: 'Botella', activo: true }, { id: '8' })).code, 404);
+    assert.equal((await call('put', '/envases/:id', { nombreEnvase: 'Botella', cantidadMaxima: 30, activo: true }, { id: '8' })).code, 404);
     prisma.parametro.findMany = (async () => []) as any;
     assert.equal((await call('get', '/alertas')).body.data.length, 0);
     let stored: any;

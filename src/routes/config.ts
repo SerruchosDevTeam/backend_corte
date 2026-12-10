@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../middlewares/auth.middleware';
 import { requireConfigAdmin } from '../middlewares/authorization.middleware';
 import {
-  listCervezasActivas, listColoresCervezas, changeEstado, listEnvases, createEnvase, updateEnvase,
+  listCervezasActivas, listEnvasesActivos, listColoresCervezas, changeEstado, listEnvases, createEnvase, updateEnvase,
   listCervezas, createCerveza, updateCerveza,
   listAlertas, createAlerta, updateAlerta,
 } from '../controllers/config.controller';
@@ -12,6 +12,7 @@ router.use(requireAuth);
 // La paleta es de lectura para cualquier usuario autenticado; administrar sigue restringido.
 router.get('/colores-cervezas', listColoresCervezas);
 router.get('/cervezas-activas', listCervezasActivas);
+router.get('/envases-activos', listEnvasesActivos);
 router.use(requireConfigAdmin);
 router.get('/envases', listEnvases);
 router.post('/envases', createEnvase);

@@ -46,7 +46,7 @@ Las rutas requieren `Authorization: Bearer <token>` y verifican en la BD
 que la cuenta siga activa y pertenezca al cargo Jefe de planta.
 Los tipos deben existir en `tipo_usuario`. La etiqueta «Jefe de plata» del
 formulario se corresponde con «Jefe de planta» en la BD; las otras opciones
-son Ayudante, Calidad y Personal de reparto. No se requieren cambios de esquema.
+son Ayudante, Encargado de calidad y Personal de reparto. No se requieren cambios de esquema.
 
 
 La edición usa `GET /api/usuarios/:id` y `PUT /api/usuarios/:id`.
@@ -158,12 +158,13 @@ una cerveza, un envase Barril y un usuario activo.
   Requiere las revisiones recibidas al abrir.
 - `GET /api/warehouses/locations/:location/pallets/:id`: amplía el detalle de HU-04 a `bodega-2`, con la fecha de envase individual.
 
-Jefe de planta y Calidad pueden editar y reorganizar. Los IDs, el lote asociado,
+Jefe de planta y Encargado de calidad pueden editar y reorganizar. Los IDs, el lote asociado,
 el estado y la posición no se reciben como campos editables.
 La cerveza sigue siendo un atributo compartido del lote.
 Con alcance `pallet`, solo se editan envase, cantidad, fecha de envase y nota
 del pallet seleccionado; la cerveza se conserva. Con alcance `lote`, los valores
-del formulario se aplican a **todos los pallets del lote**, incluida la cerveza.
+del formulario se aplican a **todos los pallets activos del lote**, incluida la cerveza.
+Los pallets en estado `ELIMINADO` se excluyen de la edición.
 Este alcance exige que todos estén disponibles en Cámara, Patio o Bodega 2; se
 verifican las revisiones y las reglas de envase de cada posición antes de guardar.
 La cantidad se sincroniza con `pallet_posicion` en la misma
@@ -241,3 +242,73 @@ ubicación ni la grilla de cámara. No requiere migraciones ni ejecutar el seed.
 El PR del backend debe integrarse antes del frontend de HU-07. El PO revisa e
 integra los cambios a `main`; la definición y ejecución posterior de casos de
 prueba corresponde al QA del equipo.
+
+
+## HU-09 — Patio sobre main y eliminación con trazabilidad
+
+Se reutilizan la edición, permisos y registro de actividad de HU-12. El frontend
+permite editar un pallet o todo el lote activo; la cerveza se corrige únicamente
+para el lote completo. Las notas existentes se editan individualmente con control
+de concurrencia; agregar notas nuevas sigue disponible desde Detalles.
+
+`DELETE /api/pallets/:id/patio` solo acepta pallets disponibles en Patio. En una
+misma transacción marca `pallet.estado = ELIMINADO`, libera la relación de ubicación
+actual, registra auditoría `ELIMINAR` y un movimiento con origen en Patio y destino
+lógico `Eliminado de Patio`. Conserva el pallet, lote, notas, alertas y movimientos
+anteriores. No elimina la posición del catálogo. El historial muestra una sola
+eliminación, sin contarla como despacho ni duplicarla con la auditoría.
+
+### Máximo por envase y bloqueo de versión (HU-09 CA-03 y CA-09)
+
+Agrega `tipo_envase.cantidad_maxima` (valores iniciales: Caja Latas 72, Barril Slim 14,
+Barril Euro 16, Petainer 9; el Jefe de Planta los edita en Configuración) y la columna
+`version` de `pallet` y `nota_calidad`. Es aditivo e idempotente, sin reset ni seed:
+
+```sh
+pnpm run db:limites-envase --comprobar
+pnpm run db:limites-envase
+pnpm run db:generate
+```
+
+### Actualizar el enum en una base existente
+
+Configurar `DATABASE_URL` para la base de destino y ejecutar desde backend:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm run db:estado-eliminado --comprobar
+pnpm run db:estado-eliminado
+pnpm run db:generate
+pnpm run build
+```
+
+`db:estado-eliminado` agrega únicamente `ELIMINADO` al enum de `pallet.estado`.
+Si ya existe, no realiza cambios. Conserva los estados anteriores, el valor por
+defecto, nulabilidad, codificación y comentario de la columna; no cambia filas.
+La conexión debe tener permiso para ejecutar `ALTER TABLE`. La comprobación con
+`--comprobar` solo consulta el estado del esquema. No requiere reset ni seed.
+
+El cambio también está declarado en `prisma/schema.prisma`: para una base nueva,
+`pnpm run db:push` crea el esquema con el enum actualizado. En el despliegue con
+Docker, el arranque existente ejecuta `prisma db push`. Para bases existentes se
+recomienda primero el comando específico anterior, que no sincroniza cambios
+ajenos a este enum. No se incluyen credenciales ni configuración de un equipo.
+
+### Verificación
+
+```sh
+pnpm test
+pnpm run build
+RUN_DB_TESTS=1 node --import tsx --test --test-concurrency=1 tests/*-db.test.ts
+```
+
+Las pruebas MySQL trabajan dentro de transacciones y revierten sus escrituras
+al terminar; requieren los catálogos y una cuenta de desarrollo configurados.
+La prueba de eliminación comprueba conservación de notas, alertas e historial,
+registro de movimiento, exclusión del inventario y rechazo de una segunda baja.
+Las pruebas del script cubren bases con y sin el nuevo estado.
+
+El ID de lote conserva el formato `AA-001` a `AA-999`, usando el año de Chile.
+Se extrae la parte del año de `Intl`, evitando los apóstrofos que algunas versiones
+de Node agregan al formatear años de dos dígitos. Los errores de ingreso indican
+el campo rechazado en lugar de un mensaje genérico.

@@ -11,6 +11,7 @@ const include = {
   posicionActual: { include: { posicion: { include: { bodega: true } } } },
 } satisfies Prisma.PalletInclude;
 type EditablePallet = Prisma.PalletGetPayload<{ include: typeof include }>;
+const CONFLICTO = 'El pallet cambió mientras lo editabas. Cierra y vuelve a abrir la edición para revisar los datos actuales.';
 const date = (value: Date) => value.toISOString().slice(0, 10);
 const effective = (p: EditablePallet, envasado: string) => ({
   id: p.idPallet, lote: p.lote.codigoLote,
@@ -22,7 +23,7 @@ const effective = (p: EditablePallet, envasado: string) => ({
   posicion: p.posicionActual ? `${p.posicionActual.posicion.fila}${p.posicionActual.posicion.columna} · Nivel ${p.posicionActual.posicion.nivel}` : '',
 });
 const revision = (p: EditablePallet, fechas: Map<number, string>) => createHash('sha256').update(JSON.stringify({
-  ...effective(p, fechas.get(p.idPallet)!), idPosicion: p.posicionActual?.idPosicion, cantidadUbicada: p.posicionActual?.cantidad,
+  ...effective(p, fechas.get(p.idPallet)!), version: p.version, idPosicion: p.posicionActual?.idPosicion, cantidadUbicada: p.posicionActual?.cantidad,
 })).digest('hex');
 const revisionLote = (pallets: EditablePallet[], fechas: Map<number, string>) => createHash('sha256')
   .update(JSON.stringify(pallets.map(p => [p.idPallet, revision(p, fechas)]).sort((a, b) => Number(a[0]) - Number(b[0]))))
@@ -63,11 +64,17 @@ export async function getPalletEdit(actorId: number, id: number, client = prisma
     const [cervezas, envases, palletsLote] = await Promise.all([
       tx.tipoCerveza.findMany({ where: { OR: [{ activo: true }, { idCerveza: pallet.lote.idCerveza }] }, orderBy: { nombreCerveza: 'asc' } }),
       tx.tipoEnvase.findMany({ where: { OR: [{ activo: true }, { idEnvase: pallet.idEnvase }] }, orderBy: { nombreEnvase: 'asc' } }),
-      tx.pallet.findMany({ where: { idLote: pallet.idLote }, include }),
+      tx.pallet.findMany({ where: { idLote: pallet.idLote, estado: { not: 'ELIMINADO' } }, include }),
     ]);
     const fechas = await fechasEnvasado(tx, palletsLote);
+    const notas = await tx.notaCalidad.findMany({
+      where: { idPallet: { in: palletsLote.map(item => item.idPallet) } },
+      select: { idNota: true, idPallet: true, contenido: true, fecha: true },
+      orderBy: [{ fecha: 'desc' }, { idNota: 'desc' }],
+    });
     return { pallet: { ...effective(pallet, fechas.get(pallet.idPallet)!), revision: revision(pallet, fechas) }, cervezas, envases,
-      lote: { cantidadPallets: palletsLote.length, edicionMasivaDisponible: palletsLote.every(editable), revision: revisionLote(palletsLote, fechas) } };
+      lote: { cantidadPallets: palletsLote.length, edicionMasivaDisponible: palletsLote.every(editable), revision: revisionLote(palletsLote, fechas) },
+      notas: notas.map(nota => ({ ...nota, fecha: nota.fecha.toISOString() })) };
   });
 }
 
@@ -95,7 +102,7 @@ export async function editPallet(actorId: number, id: number, raw: unknown, clie
   return client.$transaction(async tx => {
     const pallet = await load(tx, actorId, id);
     const palletsLote = input.alcance === 'lote'
-      ? await tx.pallet.findMany({ where: { idLote: pallet.idLote }, include }) : [pallet];
+      ? await tx.pallet.findMany({ where: { idLote: pallet.idLote, estado: { not: 'ELIMINADO' } }, include }) : [pallet];
     if (!palletsLote.some(p => p.idPallet === pallet.idPallet)) throw new ServiceError('El lote cambió. Vuelve a abrir la edición.', 409);
     const fechas = await fechasEnvasado(tx, palletsLote);
     if (revision(pallet, fechas) !== input.revision) throw new ServiceError('El pallet cambió mientras lo editabas. Cierra y vuelve a abrir la edición para revisar los datos actuales.', 409);
@@ -115,6 +122,9 @@ export async function editPallet(actorId: number, id: number, raw: unknown, clie
     if (!envase || (!envase.activo && palletsLote.some(p => input.idEnvase !== p.idEnvase))) {
       throw new ServiceError('Selecciona un envase activo.', 400);
     }
+    if (input.cantidad > envase.cantidadMaxima) {
+      throw new ServiceError(`La cantidad debe estar entre 1 y ${envase.cantidadMaxima} para ${envase.nombreEnvase}.`, 400);
+    }
     for (const target of palletsLote) await validatePackage(tx, target, envase.nombreEnvase);
     // La cerveza pertenece al lote: un cambio se refleja en todos sus pallets.
     const cambioCerveza = input.idCerveza !== pallet.lote.idCerveza;
@@ -129,21 +139,38 @@ export async function editPallet(actorId: number, id: number, raw: unknown, clie
       if (cambioCerveza) fechaVencimiento.setUTCDate(fechaVencimiento.getUTCDate() + cerveza.vidaUtil);
       else if (cambioFecha) fechaVencimiento.setTime(fechaVencimiento.getTime() + Date.parse(input.fechaEnvasado) - Date.parse(fechaAnterior));
       if (cambioFecha) await guardarFechaEnvasado(tx, actorId, target.idPallet, input.fechaEnvasado);
-      await tx.pallet.update({ where: { idPallet: target.idPallet }, data: {
-        idEnvase: input.idEnvase, cantidadProductos: input.cantidad,
+      // CA-09: el bloqueo vive en la BD; si otra edición subió la versión, no se actualiza ninguna fila.
+      const bloqueo = await tx.pallet.updateMany({ where: { idPallet: target.idPallet, version: target.version }, data: {
+        idEnvase: input.idEnvase, cantidadProductos: input.cantidad, version: { increment: 1 },
         ...(cambioCerveza || cambioFecha ? { fechaVencimiento } : {}),
       } });
+      if (bloqueo.count !== 1) throw new ServiceError(CONFLICTO, 409);
     }
     const positions = await tx.palletPosicion.updateMany({ where: { idPallet: { in: ids } }, data: { cantidad: input.cantidad } });
     if (positions.count !== ids.length) throw new ServiceError('Cambió la ubicación de un pallet; vuelve a abrir la edición.', 409);
+    if (input.notas.length) {
+      const notasActuales = await tx.notaCalidad.findMany({ where: { idNota: { in: input.notas.map(nota => nota.idNota) } } });
+      const idsPallet = new Set(ids);
+      for (const cambio of input.notas) {
+        const actual = notasActuales.find(nota => nota.idNota === cambio.idNota);
+        if (!actual || actual.idPallet !== cambio.idPallet || !idsPallet.has(actual.idPallet) || actual.contenido !== cambio.contenidoOriginal) {
+          throw new ServiceError('Una nota cambió mientras editabas. Cierra y vuelve a abrir la edición.', 409);
+        }
+        const bloqueo = await tx.notaCalidad.updateMany({ where: { idNota: cambio.idNota, version: actual.version },
+          data: { contenido: cambio.contenido, version: { increment: 1 } } });
+        if (bloqueo.count !== 1) throw new ServiceError('Una nota cambió mientras editabas. Cierra y vuelve a abrir la edición.', 409);
+      }
+    }
     if (input.nota) await tx.notaCalidad.createMany({ data: ids.map(idPallet => ({ idPallet, idUsuario: actorId, contenido: input.nota, fecha: new Date() })) });
     const cambios = cambiosEdicion(palletsLote, fechas, cerveza.nombreCerveza, envase.nombreEnvase, input);
-    if (cambios.length || input.nota) {
+    if (cambios.length || input.nota || input.notas.length) {
       await tx.auditoria.create({ data: {
         idUsuario: actorId, idEntidad: pallet.idPallet, entidad: 'pallet', accion: 'EDITAR', fechaHora: new Date(),
         detalle: JSON.stringify({
           lote: pallet.lote.codigoLote, estilo: cerveza.nombreCerveza, envase: envase.nombreEnvase,
-          cantidad: input.cantidad, alcance: input.alcance, pallets: ids.length, cambios, nota: !!input.nota,
+          cantidad: input.cantidad, alcance: input.alcance, pallets: ids.length, cambios,
+          notasModificadas: input.notas.length, nota: !!input.nota,
+          notas: input.notas.map(n => ({ idNota: n.idNota, idPallet: n.idPallet, antes: n.contenidoOriginal, despues: n.contenido })),
         }),
       } });
     }

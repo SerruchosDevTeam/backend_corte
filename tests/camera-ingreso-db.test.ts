@@ -13,7 +13,9 @@ test('Cámara: pallets de lata y barril comparten lote, cerveza y envasado',
         const cervezas = await tx.tipoCerveza.findMany({ where: { activo: true }, take: 2 });
         const lata = await tx.tipoEnvase.findFirst({ where: { activo: true, nombreEnvase: { contains: 'Lata' } } });
         const barril = await tx.tipoEnvase.findFirst({ where: { activo: true, nombreEnvase: { contains: 'Barril' } } });
-        const camara = await tx.bodega.findFirst({ where: { tipo: 'CAMARA_FRIO_1' } });
+        // Cámara temporal aislada: la prueba no depende de celdas libres en el inventario real.
+        const camara = await tx.bodega.create({ data: { nombre: `QA-CAMARA-${Date.now()}`, tipo: 'CAMARA_FRIO_1', capacidad: 3 } });
+        await tx.posicion.createMany({ data: ['1', '2', '5'].map(columna => ({ idBodega: camara.idBodega, fila: 'A', columna, nivel: 1 })) });
         const posicion = camara && await tx.posicion.findFirst({ where: {
           idBodega: camara.idBodega, fila: 'A', columna: '1', nivel: 1,
         } });
@@ -24,7 +26,12 @@ test('Cámara: pallets de lata y barril comparten lote, cerveza y envasado',
         assert.ok(cervezas.length >= 2 && lata && barril && posicion && posicionBarril && actor);
         const client = {
           tipoCerveza: tx.tipoCerveza, tipoEnvase: tx.tipoEnvase,
-          $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+          $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(new Proxy(tx, {
+            get(target, key) {
+              if (key === 'bodega') return { ...target.bodega, findFirst: async () => ({ idBodega: camara.idBodega }) };
+              return Reflect.get(target, key);
+            },
+          })),
         } as any;
         const input = { cantidadCajas: 12, codigoLoteNuevo,
           fechaProducida: '2026-01-01T00:00:00.000Z', estilo: cervezas[0].nombreCerveza,

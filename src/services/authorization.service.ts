@@ -10,7 +10,8 @@ export async function canAdminister(actorId: number, area: 'usuarios' | 'config'
     : isPlantChief(actor.tipoUsuario.nombreTipo);
 }
 
+// HU-09 CA-01: todos los cargos registran ingresos en Patio; solo se exige una cuenta activa.
 export async function canRegisterPatioIngreso(actorId: number, db = prisma) {
-  const actor = await db.usuario.findUnique({ where: { idUsuario: actorId }, include: { tipoUsuario: true } });
-  return !!actor?.estado && isPlantChief(actor.tipoUsuario.nombreTipo);
+  const actor = await db.usuario.findUnique({ where: { idUsuario: actorId } });
+  return !!actor?.estado;
 }

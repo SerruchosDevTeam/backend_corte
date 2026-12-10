@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { mapEstadoToFrontend } from '../lib/mappers';
 import { prisma } from '../lib/prisma';
+import { DESTINO_ELIMINACION_PATIO } from '../lib/movimientos';
 
 
 const INCLUDE_MOVIMIENTO = {
@@ -31,7 +32,7 @@ type EventoAuditoria = {
   id: string; tipo: 'Ingreso' | 'Edición' | 'Eliminación'; lote: string; estilo: string; fechaHora: string;
   descripcion: string; usuario: string; cantidad: number; unidad: string;
 };
-type EdicionDetalle = IngresoDetalle & { alcance: 'pallet' | 'lote'; pallets: number; cambios: Cambio[]; nota: boolean };
+type EdicionDetalle = IngresoDetalle & { alcance: 'pallet' | 'lote'; pallets: number; cambios: Cambio[]; nota: boolean; notasModificadas?: number };
 
 // Acciones de auditoría que se muestran en el Registro. Las demás (por ejemplo
 // FECHA_ENVASADO o PRESERVAR_NOTA) guardan datos de apoyo y no son eventos para el usuario.
@@ -73,6 +74,7 @@ function auditoriaAEventos(registro: AuditoriaConUsuario): EventoAuditoria[] {
       ? `${c.campo}: ${fechaLegible(c.antes)} → ${fechaLegible(c.despues)}`
       : `${c.campo}: ${c.antes} → ${c.despues}`);
     if (detalle.nota) cambios.push('Nota de calidad agregada');
+    if (detalle.notasModificadas) cambios.push(`${detalle.notasModificadas} ${detalle.notasModificadas === 1 ? 'nota de calidad editada' : 'notas de calidad editadas'}`);
     return [{
       id: `edicion-${registro.idLog}`, tipo: 'Edición', lote: detalle.lote, estilo: detalle.estilo, fechaHora,
       descripcion: `Corrección de ${alcance} · ${cambios.join(' · ')}`,
@@ -99,9 +101,11 @@ function auditoriaAEventos(registro: AuditoriaConUsuario): EventoAuditoria[] {
   }];
 }
 function movimientoAEvento(movimiento: MovimientoConDatos) {
-  let tipo: 'Ingreso' | 'Despacho' | 'Movimiento';
+  let tipo: 'Ingreso' | 'Despacho' | 'Movimiento' | 'Eliminación';
 
-  if (movimiento.destino) {
+  if (movimiento.destino === DESTINO_ELIMINACION_PATIO) {
+    tipo = 'Eliminación';
+  } else if (movimiento.destino) {
     tipo = 'Despacho';
   } else if (movimiento.idPosicionOrigen === null) {
     tipo = 'Ingreso';
@@ -125,7 +129,9 @@ function movimientoAEvento(movimiento: MovimientoConDatos) {
       movimiento.pallet.lote.tipoCerveza.nombreCerveza,
     fechaHora: movimiento.fechaMovimiento.toISOString(),
     descripcion:
-      tipo === 'Ingreso'
+      tipo === 'Eliminación'
+        ? `Pallet #${movimiento.idPallet} marcado como Eliminado en Patio`
+        : tipo === 'Ingreso'
         ? `Ingreso registrado en ${destino}`
         : tipo === 'Despacho'
           ? `Despacho hacia ${destino}`
@@ -133,6 +139,15 @@ function movimientoAEvento(movimiento: MovimientoConDatos) {
     usuario: `${movimiento.usuario.nombre} ${movimiento.usuario.apellidoPaterno}`,
     cantidad: movimiento.cantidad,
   };
+}
+function eventosAuditoria(registros: AuditoriaConUsuario[], movimientos: MovimientoConDatos[]) {
+  return registros.flatMap(registro => {
+    // La misma baja tiene auditoría y movimiento: en ambos historiales se muestra una vez.
+    if (registro.accion === 'ELIMINAR' && movimientos.some(m =>
+      m.destino === DESTINO_ELIMINACION_PATIO && m.idPallet === registro.idEntidad &&
+      Math.abs(m.fechaMovimiento.getTime() - registro.fechaHora.getTime()) < 1000)) return [];
+    return auditoriaAEventos(registro);
+  });
 }
 export async function listActividad(db: PrismaClient = prisma) {
   const [movimientos, auditorias] = await Promise.all([db.movimiento.findMany({
@@ -149,7 +164,7 @@ export async function listActividad(db: PrismaClient = prisma) {
   })]);
 
   const actividad = movimientos.map(movimientoAEvento);
-  const eventos = auditorias.flatMap(auditoriaAEventos);
+  const eventos = eventosAuditoria(auditorias, movimientos);
 
   return [...actividad, ...eventos]
     .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora))
@@ -183,7 +198,7 @@ export async function getTrazabilidadPallet(idPallet: number, db: PrismaClient =
      }),
    ]);
 
-  const historial = [...movimientos.map(movimientoAEvento), ...auditorias.flatMap(auditoriaAEventos)]
+  const historial = [...movimientos.map(movimientoAEvento), ...eventosAuditoria(auditorias, movimientos)]
     .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora));
 
   const pallets = palletsLote

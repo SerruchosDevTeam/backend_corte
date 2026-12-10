@@ -18,7 +18,10 @@
     "db:remove-lote-fotos": "tsx scripts/remove-lote-fotos.ts",
     "postinstall": "prisma generate",
     "test": "node --import tsx --test tests/*.test.ts",
-    "db:remove-pallet-edit-overrides": "tsx scripts/remove-pallet-edit-overrides.ts"
+    "db:remove-pallet-edit-overrides": "tsx scripts/remove-pallet-edit-overrides.ts",
+    "db:estado-eliminado": "tsx scripts/agregar-estado-eliminado.ts",
+    "db:limites-envase": "tsx scripts/agregar-limites-envase.ts",
+    "db:cargo-calidad": "tsx scripts/renombrar-cargo-calidad.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

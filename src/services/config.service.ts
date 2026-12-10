@@ -3,8 +3,8 @@ import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 import { alertSchema, type EnvaseInput, type CervezaInput, type AlertaInput } from '../schemas/config.schema';
 
-export function listEnvases() {
-  return prisma.tipoEnvase.findMany({ orderBy: { nombreEnvase: 'asc' } });
+export function listEnvases(activeOnly = false) {
+  return prisma.tipoEnvase.findMany({ where: activeOnly ? { activo: true } : undefined, orderBy: { nombreEnvase: 'asc' } });
 }
 
 const colorPrefix = 'CONFIG_CERVEZA_COLOR_';

@@ -103,12 +103,15 @@ test('ingreso de Patio: acepta datos sin imágenes y rechaza fotos en la solicit
   assert.equal(patioIngresoSchema.safeParse(input).success, true);
   assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `${anio}-001` }).success, true);
   assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `${anio}-999` }).success, true);
+  // Año anterior permitido (lote envasado en diciembre e ingresado en enero); año futuro no.
+  assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `${String(Number(anio) - 1).padStart(2, '0')}-123` }).success, true);
+  assert.equal(patioIngresoSchema.safeParse({ ...input, codigoLote: `${String(Number(anio) + 1).padStart(2, '0')}-123` }).success, false);
   for (const bad of [
     { ...input, numeroPallets: 0 },
     { ...input, fotos: ['data:image/png;base64,aGVsbG8='] },
     { ...input, fotos: [] },
     ...[`${anio}-000`, `${anio}-A01`, `${anio}-01A`, `${anio}-12`, `${anio}-1000`,
-      `${anio}501`, ` ${anio}-501`, `${String((Number(anio) + 99) % 100).padStart(2, '0')}-501`]
+      `${anio}501`, ` ${anio}-501`, `${String(Number(anio) + 1).padStart(2, '0')}-501`]
       .map(codigoLote => ({ ...input, codigoLote })),
   ]) assert.equal(patioIngresoSchema.safeParse(bad).success, false);
 });

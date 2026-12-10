@@ -5,11 +5,11 @@ const anioLote = () => new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZ
   .formatToParts(new Date()).find(part => part.type === 'year')!.value.slice(-2);
 
 export const patioIngresoSchema = z.object({
+  // El año es libre hasta el actual: un lote envasado en diciembre puede ingresarse en enero.
   codigoLote: z.string().refine(value => {
-    const prefijo = `${anioLote()}-`;
-    const sufijo = value.startsWith(prefijo) ? value.slice(prefijo.length) : '';
-    return /^[0-9]{3}$/.test(sufijo) && Number(sufijo) >= 1;
-  }, 'El ID de lote debe tener el formato AA-001 a AA-999 del año actual.'),
+    const partes = /^([0-9]{2})-([0-9]{3})$/.exec(value);
+    return !!partes && Number(partes[1]) <= Number(anioLote()) && Number(partes[2]) >= 1;
+  }, 'El ID de lote debe tener el formato AA-001 a AA-999, con un año que no sea futuro.'),
   idCerveza: z.number().int().positive(),
   idEnvase: z.number('El envase es obligatorio.').int().positive('El envase es obligatorio.'),
   // El máximo depende del envase y se valida en el servicio contra la BD (CA-03).

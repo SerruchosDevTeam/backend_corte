@@ -136,7 +136,6 @@ async function main() {
   const rolReparto = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Personal de reparto' } });
   const rolCalidad = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Encargado de calidad' } });
   const rolAyudante = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Ayudante' } });
-  const rolEncargado = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Encargado' } });
 
   const passYanet = await bcrypt.hash('123', 10);
   const passDummy = await bcrypt.hash('password123', 10);
@@ -175,7 +174,7 @@ async function main() {
     },
   });
 
-  // Usuario de prueba para el rol ENCARGADO
+  // Usuario de prueba para el rol OPERARIO (Operario/Ayudante)
   await prisma.usuario.create({
     data: {
       rut: '17444555-9',
@@ -183,7 +182,7 @@ async function main() {
       apellidoPaterno: 'Muñoz',
       correo: 'camila@cuellonegro.cl',
       contrasena: passDummy,
-      idTipoUsuario: rolEncargado.idTipoUsuario,
+      idTipoUsuario: rolAyudante.idTipoUsuario,
     },
   });
 

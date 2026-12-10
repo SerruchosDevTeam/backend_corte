@@ -7,11 +7,11 @@ import type { LoginInput } from '../schemas/auth.schema';
 const TIPO_A_ROL: Record<string, string> = {
   'Jefe de planta': 'JEFE_PLANTA',
   'Personal de reparto': 'PERSONAL_REPARTO',
-  'Encargado de calidad': 'OPERARIO',
-  'Calidad': 'OPERARIO', // nombre anterior, hasta correr pnpm db:cargo-calidad
+  'Encargado de calidad': 'ENCARGADO_CALIDAD',
+  'Calidad': 'ENCARGADO_CALIDAD', // nombre anterior, hasta correr pnpm db:cargo-calidad
   'Ayudante': 'OPERARIO',
   'Operario': 'OPERARIO',
-  'Encargado': 'ENCARGADO',
+  'Encargado': 'OPERARIO', // cargo anterior, hasta correr pnpm db:cargo-calidad
 };
 
 export async function login({ identificador, password }: LoginInput) {

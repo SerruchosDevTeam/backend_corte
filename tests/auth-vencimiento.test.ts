@@ -56,6 +56,9 @@ test('US21-CP-01: la cámara entrega el vencimiento persistido aunque cambie la 
     assert.equal(result.pallets[0].fechaVencimiento, '2026-11-09T00:00:00.000Z');
     assert.equal(result.pallets[0].fechaEnvasado, '2026-08-01T00:00:00.000Z');
     assert.equal(result.pallets[0].fechaIngreso, '2026-08-02T00:00:00.000Z');
+    // El envase se agrupa como «Lata», pero el nombre real viaja aparte para elegir el ícono.
+    assert.equal(result.pallets[0].envase, 'Lata');
+    assert.equal(result.pallets[0].envaseNombre, 'Caja Latas');
     prisma.auditoria.findMany = (async () => [{ idEntidad: 1, detalle: '2026-07-26' }]) as any;
     const corrected = await getWarehouseGrid('1');
     assert.equal(corrected.pallets[0].fechaEnvasado, '2026-07-26T00:00:00.000Z');

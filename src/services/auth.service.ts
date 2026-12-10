@@ -7,7 +7,8 @@ import type { LoginInput } from '../schemas/auth.schema';
 const TIPO_A_ROL: Record<string, string> = {
   'Jefe de planta': 'JEFE_PLANTA',
   'Personal de reparto': 'PERSONAL_REPARTO',
-  'Calidad': 'OPERARIO',
+  'Encargado de calidad': 'OPERARIO',
+  'Calidad': 'OPERARIO', // nombre anterior, hasta correr pnpm db:cargo-calidad
   'Ayudante': 'OPERARIO',
   'Operario': 'OPERARIO',
   'Encargado': 'ENCARGADO',

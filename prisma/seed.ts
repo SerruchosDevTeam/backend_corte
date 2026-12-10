@@ -134,7 +134,7 @@ async function main() {
   // Los nombres deben coincidir con TIPO_A_ROL (auth.service.ts) e isPlantChief (user-state.service.ts).
   const rolJefe = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Jefe de planta' } });
   const rolReparto = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Personal de reparto' } });
-  const rolCalidad = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Calidad' } });
+  const rolCalidad = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Encargado de calidad' } });
   const rolAyudante = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Ayudante' } });
   const rolEncargado = await prisma.tipoUsuario.create({ data: { nombreTipo: 'Encargado' } });
 

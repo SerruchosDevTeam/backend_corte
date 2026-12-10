@@ -66,7 +66,7 @@ export async function updateUsuario(id: number, actorId: number, data: UpdateUsu
     const current = await tx.usuario.findUnique({ where: { idUsuario: id }, include: { tipoUsuario: true } });
     if (!current) throw new UserChangeError('Usuario no encontrado.', 404);
     await protectLastChief(tx, current, data.estado, nombreTipo);
-    const allowed = ['jefe de planta', 'ayudante', 'calidad', 'personal de reparto'];
+    const allowed = ['jefe de planta', 'ayudante', 'encargado de calidad', 'calidad', 'personal de reparto'];
     if (!allowed.includes(nombreTipo.toLowerCase()) && nombreTipo !== current.tipoUsuario.nombreTipo) {
       throw new UserChangeError('Tipo de usuario inválido.', 400);
     }

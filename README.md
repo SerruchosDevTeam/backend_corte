@@ -46,7 +46,7 @@ Las rutas requieren `Authorization: Bearer <token>` y verifican en la BD
 que la cuenta siga activa y pertenezca al cargo Jefe de planta.
 Los tipos deben existir en `tipo_usuario`. La etiqueta «Jefe de plata» del
 formulario se corresponde con «Jefe de planta» en la BD; las otras opciones
-son Ayudante, Calidad y Personal de reparto. No se requieren cambios de esquema.
+son Ayudante, Encargado de calidad y Personal de reparto. No se requieren cambios de esquema.
 
 
 La edición usa `GET /api/usuarios/:id` y `PUT /api/usuarios/:id`.
@@ -158,7 +158,7 @@ una cerveza, un envase Barril y un usuario activo.
   Requiere las revisiones recibidas al abrir.
 - `GET /api/warehouses/locations/:location/pallets/:id`: amplía el detalle de HU-04 a `bodega-2`, con la fecha de envase individual.
 
-Jefe de planta y Calidad pueden editar y reorganizar. Los IDs, el lote asociado,
+Jefe de planta y Encargado de calidad pueden editar y reorganizar. Los IDs, el lote asociado,
 el estado y la posición no se reciben como campos editables.
 La cerveza sigue siendo un atributo compartido del lote.
 Con alcance `pallet`, solo se editan envase, cantidad, fecha de envase y nota

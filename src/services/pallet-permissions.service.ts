@@ -2,8 +2,8 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 
-// HU-09 CA-14: editar y eliminar pallets solo lo hacen Calidad y Jefe de Planta.
-export const canEditPallets = (name: string) => ['jefe de planta', 'calidad'].includes(name.trim().toLowerCase());
+// HU-09 CA-14: editar y eliminar pallets solo lo hacen Encargado de calidad y Jefe de Planta.
+export const canEditPallets = (name: string) => ['jefe de planta', 'encargado de calidad', 'calidad'].includes(name.trim().toLowerCase());
 
 // Reorganizar la cámara (HU-12) mantiene su propio permiso.
 export const canManagePallets = (name: string) =>

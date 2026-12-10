@@ -14,6 +14,8 @@ interface FrontendPallet {
   estado: string;
   cantidad: number;
   envase: string;
+  /** Nombre real del envase (p. ej. «Barril Euro»); `envase` agrupa Euro y Slim como «Barril». */
+  envaseNombre: string;
 }
 
 interface GridInfo {
@@ -107,6 +109,7 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
       estado: mapEstadoToFrontend(pallet.estado),
       cantidad: pallet.cantidadProductos,
       envase: mapEnvaseToFrontend(pallet.tipoEnvase.nombreEnvase),
+      envaseNombre: pallet.tipoEnvase.nombreEnvase,
     };
   });
 

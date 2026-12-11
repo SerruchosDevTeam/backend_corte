@@ -1,7 +1,12 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { mapEstadoToFrontend } from '../lib/mappers';
 import { prisma } from '../lib/prisma';
-import { DESTINO_ELIMINACION_PATIO } from '../lib/movimientos';
+import {
+  DESTINO_ARMADO_BODEGA_2,
+  DESTINO_DESARMADO_BODEGA_2,
+  DESTINO_ELIMINACION_PATIO,
+  DESTINO_TRASPASO_PATIO,
+} from '../lib/movimientos';
 
 
 const INCLUDE_MOVIMIENTO = {
@@ -105,6 +110,10 @@ function movimientoAEvento(movimiento: MovimientoConDatos) {
 
   if (movimiento.destino === DESTINO_ELIMINACION_PATIO) {
     tipo = 'Eliminación';
+  } else if (movimiento.destino === DESTINO_ARMADO_BODEGA_2) {
+    tipo = 'Ingreso';
+  } else if (movimiento.destino === DESTINO_TRASPASO_PATIO || movimiento.destino === DESTINO_DESARMADO_BODEGA_2) {
+    tipo = 'Movimiento';
   } else if (movimiento.destino) {
     tipo = 'Despacho';
   } else if (movimiento.idPosicionOrigen === null) {
@@ -116,10 +125,26 @@ function movimientoAEvento(movimiento: MovimientoConDatos) {
   const origen =
     describirPosicion(movimiento.posicionOrigen) ?? 'Sin origen';
 
+  const destinoPosicion = describirPosicion(movimiento.posicionDestino);
   const destino =
     movimiento.destino ??
-    describirPosicion(movimiento.posicionDestino) ??
+    destinoPosicion ??
     'Sin destino';
+
+  const descripcion =
+    tipo === 'Eliminación'
+      ? `Pallet #${movimiento.idPallet} marcado como Eliminado en Patio`
+      : movimiento.destino === DESTINO_ARMADO_BODEGA_2
+        ? `Armado desde Bodega 2 hacia ${destinoPosicion ?? 'ubicación destino'}`
+        : movimiento.destino === DESTINO_DESARMADO_BODEGA_2
+          ? `Pallet #${movimiento.idPallet} desarmado desde ${origen} hacia Bodega 2`
+          : movimiento.destino === DESTINO_TRASPASO_PATIO
+            ? `Traspaso desde ${origen} hacia Patio`
+            : tipo === 'Ingreso'
+              ? `Ingreso registrado en ${destino}`
+              : tipo === 'Despacho'
+                ? `Despacho hacia ${destino}`
+                : `Movimiento desde ${origen} hacia ${destino}`;
 
   return {
     id: String(movimiento.idMovimiento),
@@ -128,14 +153,7 @@ function movimientoAEvento(movimiento: MovimientoConDatos) {
     estilo:
       movimiento.pallet.lote.tipoCerveza.nombreCerveza,
     fechaHora: movimiento.fechaMovimiento.toISOString(),
-    descripcion:
-      tipo === 'Eliminación'
-        ? `Pallet #${movimiento.idPallet} marcado como Eliminado en Patio`
-        : tipo === 'Ingreso'
-        ? `Ingreso registrado en ${destino}`
-        : tipo === 'Despacho'
-          ? `Despacho hacia ${destino}`
-          : `Movimiento desde ${origen} hacia ${destino}`,
+    descripcion,
     usuario: `${movimiento.usuario.nombre} ${movimiento.usuario.apellidoPaterno}`,
     cantidad: movimiento.cantidad,
   };
@@ -202,7 +220,7 @@ export async function getTrazabilidadPallet(idPallet: number, db: PrismaClient =
     .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora));
 
   const pallets = palletsLote
-    .filter(p => (p.estado as string) !== 'ELIMINADO')
+    .filter(p => !['ELIMINADO', 'DESARMADO'].includes(p.estado as string))
     .map(p => ({
       id: String(p.idPallet),
       estado: mapEstadoToFrontend(p.estado),

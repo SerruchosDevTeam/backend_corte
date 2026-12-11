@@ -14,6 +14,7 @@ import authRouter from './routes/auth';
 import warehousesRouter from './routes/warehouses';
 import palletsRouter from './routes/pallets';
 import actividadRouter from './routes/actividad';
+import traspasosRouter from './routes/traspasos';
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
@@ -57,6 +58,9 @@ app.use('/api/pallets', palletsRouter);
 
 //
 app.use('/api/actividad', actividadRouter);
+
+// HU-18 — Bodega 2 y traspasos entre ubicaciones
+app.use('/api/traspasos', traspasosRouter);
 
 // También montamos sin prefijo /api para flexibilidad
 
@@ -131,6 +135,12 @@ app.listen(PORT, () => {
 
   Actividad
     GET    /api/actividad                                 Consultar la actividad reciente
+
+  Traspasos (HU-18)
+    POST   /api/traspasos/patio-a-camara                  Traspasar pallets de Patio a Cámara
+    POST   /api/traspasos/camara-a-patio                  Traspasar pallets de Cámara a Patio
+    POST   /api/traspasos/hacia-bodega-2                  Desarmar pallets de latas hacia Bodega 2
+    POST   /api/traspasos/desde-bodega-2                  Armar pallets desde Bodega 2 hacia Patio o Cámara
 `);
 });
 

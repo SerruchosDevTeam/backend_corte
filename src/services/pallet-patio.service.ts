@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 import { palletPermissions } from './pallet-permissions.service';
 import { DESTINO_ELIMINACION_PATIO } from '../lib/movimientos';
+import { registrarAuditoria } from './auditoria.service';
 
 export async function eliminarPalletPatio(actorId: number, id: number, client = prisma) {
   return client.$transaction(async tx => {
@@ -18,14 +19,17 @@ export async function eliminarPalletPatio(actorId: number, id: number, client = 
     }
 
     const fechaHora = new Date();
-    await tx.auditoria.create({ data: {
-      idUsuario: actorId, idEntidad: id, entidad: 'pallet', accion: 'ELIMINAR', fechaHora,
-      detalle: JSON.stringify({
+        await registrarAuditoria(tx, {
+      idUsuario: actorId,
+      idEntidad: id,
+      entidad: 'pallet',
+      accion: 'ELIMINAR',
+      detalleExtra: {
         lote: pallet.lote.codigoLote, estilo: pallet.lote.tipoCerveza.nombreCerveza,
         envase: pallet.tipoEnvase.nombreEnvase, cantidad: pallet.cantidadProductos,
         estadoAnterior: pallet.estado, estadoNuevo: 'ELIMINADO', ubicacion: posicion.posicion.bodega.nombre,
-      }),
-    } });
+      },
+    });
     await tx.pallet.update({ where: { idPallet: id }, data: { estado: 'ELIMINADO' } });
     await tx.movimiento.create({ data: {
       idUsuario: actorId, idPallet: id, idPosicionOrigen: posicion.idPosicion,

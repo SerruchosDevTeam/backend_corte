@@ -14,6 +14,7 @@ import authRouter from './routes/auth';
 import warehousesRouter from './routes/warehouses';
 import palletsRouter from './routes/pallets';
 import actividadRouter from './routes/actividad';
+import bitacoraRouter from './routes/bitacora';
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
@@ -57,6 +58,8 @@ app.use('/api/pallets', palletsRouter);
 
 //
 app.use('/api/actividad', actividadRouter);
+
+app.use('/api/bitacora', bitacoraRouter);
 
 // También montamos sin prefijo /api para flexibilidad
 

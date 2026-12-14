@@ -5,6 +5,7 @@ import { ServiceError } from '../lib/service-error';
 import { palletEditSchema } from '../schemas/pallet-edit.schema';
 import { palletPermissions } from './pallet-permissions.service';
 import { fechasEnvasado, guardarFechaEnvasado } from './pallet-fecha.service';
+import { registrarAuditoria } from './auditoria.service';
 
 const include = {
   lote: { include: { tipoCerveza: true } }, tipoEnvase: true,
@@ -164,15 +165,18 @@ export async function editPallet(actorId: number, id: number, raw: unknown, clie
     if (input.nota) await tx.notaCalidad.createMany({ data: ids.map(idPallet => ({ idPallet, idUsuario: actorId, contenido: input.nota, fecha: new Date() })) });
     const cambios = cambiosEdicion(palletsLote, fechas, cerveza.nombreCerveza, envase.nombreEnvase, input);
     if (cambios.length || input.nota || input.notas.length) {
-      await tx.auditoria.create({ data: {
-        idUsuario: actorId, idEntidad: pallet.idPallet, entidad: 'pallet', accion: 'EDITAR', fechaHora: new Date(),
-        detalle: JSON.stringify({
+            await registrarAuditoria(tx, {
+        idUsuario: actorId,
+        idEntidad: pallet.idPallet,
+        entidad: 'pallet',
+        accion: 'EDITAR',
+        detalleExtra: {
           lote: pallet.lote.codigoLote, estilo: cerveza.nombreCerveza, envase: envase.nombreEnvase,
           cantidad: input.cantidad, alcance: input.alcance, pallets: ids.length, cambios,
           notasModificadas: input.notas.length, nota: !!input.nota,
           notas: input.notas.map(n => ({ idNota: n.idNota, idPallet: n.idPallet, antes: n.contenidoOriginal, despues: n.contenido })),
-        }),
-      } });
+        },
+      });
     }
     return { guardado: true, ids };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30000 });

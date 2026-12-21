@@ -18,7 +18,7 @@ export const createUsuario: RequestHandler = async (req, res) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) return sendError(res, parsed.error.issues.map(issue => issue.message).join(' '), 400);
   try {
-    return sendSuccess(res, await usuariosService.createUsuario(parsed.data), 201);
+    return sendSuccess(res, await usuariosService.createUsuario(req.user!.idUsuario, parsed.data), 201);
   } catch (error) {
     if (error instanceof ServiceError) return sendError(res, error.message, error.status);
     if (prismaErrorCode(error) === 'P2002') {

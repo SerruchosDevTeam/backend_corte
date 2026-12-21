@@ -34,20 +34,25 @@ export async function listUsuarios() {
   return users.map(serialize);
 }
 
-export async function createUsuario(data: CreateUsuarioInput) {
+export async function createUsuario(actorId: number, data: CreateUsuarioInput) {
   const nombreTipo = data.id_tipo_usuario === 'Jefe de plata' ? 'Jefe de planta' : data.id_tipo_usuario;
   const contrasena = await bcrypt.hash(data.rut.replace(/\D/g, '').slice(-5), 12);
   const user = await changeUser(async tx => {
     const tipo = await tx.tipoUsuario.findFirst({ where: { nombreTipo } });
     if (!tipo) throw new ServiceError('El tipo de usuario no está configurado en la base de datos.', 400);
     if (await rutRegistrado(tx, data.rut)) throw new ServiceError('Ya existe un usuario con ese RUT.', 409);
-    return tx.usuario.create({
+    const created = await tx.usuario.create({
       data: {
         rut: data.rut, nombre: data.nombre, apellidoPaterno: data.apellido, apellidoMaterno: data.apellido_materno || null,
         correo: data.correo, telefono: data.telefono || null,
         idTipoUsuario: tipo.idTipoUsuario, contrasena,
       }, select,
     });
+    // HU-19 (CA-01): registrar el alta del usuario en la bitácora.
+    await tx.auditoria.create({
+      data: { idUsuario: actorId, accion: 'CREAR', entidad: 'usuario', idEntidad: created.idUsuario, fechaHora: new Date() },
+    });
+    return created;
   });
   return serialize(user);
 }
@@ -75,7 +80,7 @@ export async function updateUsuario(id: number, actorId: number, data: UpdateUsu
     if (await rutRegistrado(tx, data.rut, id)) {
       throw new UserChangeError('Ya existe un usuario con ese RUT.');
     }
-    return tx.usuario.update({
+    const updated = await tx.usuario.update({
       where: { idUsuario: id }, data: {
         rut: data.rut, nombre: data.nombre, apellidoPaterno: data.apellido,
         apellidoMaterno: data.apellido_materno || null, correo: data.correo,
@@ -83,6 +88,11 @@ export async function updateUsuario(id: number, actorId: number, data: UpdateUsu
         ...(passwordHash ? { contrasena: passwordHash } : {}),
       }, select
     });
+    // HU-19 (CA-01): registrar la edición del usuario en la bitácora.
+    await tx.auditoria.create({
+      data: { idUsuario: actorId, accion: 'EDITAR', entidad: 'usuario', idEntidad: updated.idUsuario, fechaHora: new Date() },
+    });
+    return updated;
   });
   return serialize(user);
 }
@@ -93,7 +103,12 @@ export async function setUsuarioEstado(id: number, actorId: number, estado: bool
     const current = await tx.usuario.findUnique({ where: { idUsuario: id }, include: { tipoUsuario: true } });
     if (!current) throw new UserChangeError('Usuario no encontrado.', 404);
     await protectLastChief(tx, current, estado, current.tipoUsuario.nombreTipo);
-    return tx.usuario.update({ where: { idUsuario: id }, data: { estado }, select });
+    const updated = await tx.usuario.update({ where: { idUsuario: id }, data: { estado }, select });
+    // HU-19 (CA-01): registrar el cambio de estado del usuario en la bitácora.
+    await tx.auditoria.create({
+      data: { idUsuario: actorId, accion: estado ? 'ACTIVAR' : 'DESACTIVAR', entidad: 'usuario', idEntidad: updated.idUsuario, fechaHora: new Date() },
+    });
+    return updated;
   });
   return serialize(user);
 }

@@ -640,7 +640,12 @@ function problemasLlenado(estado: EstadoInterno, layout: Record<string, CeldaInf
       }
       continue;
     } else if (CELDAS_CENTRO_SET.has(celda)) {
-      const libre = seccionesDe(p).find(c => estado.torres[c].length === 0 && admiteZona(c, p, layout));
+      const sku = skuDe(p);
+      const libre = seccionesDe(p).find(c => {
+        if (!puedeColocar(estado, c, p, layout)) return false;
+        const torre = estado.torres[c];
+        return torre.length === 0 || skuDe(torre[torre.length - 1]) !== sku || torre[torre.length - 1].envasado >= p.envasado;
+      });
       const [row, col] = coordsDe(celda);
       const hueco = [...ORDEN_CENTRO].find(c => {
         const [r2, c2] = coordsDe(c);
@@ -1024,6 +1029,15 @@ function candidatosPosicion(estado: EstadoInterno, p: PalletMotor, layout: Recor
   if (laterales.length > 0) return laterales;
   const vaciasSeccion = seccion.filter(c => estado.torres[c].length === 0);
   if (vaciasSeccion.length > 0) return vaciasSeccion;
+  // HU-05 CA-06: para barriles/Petainer, agotar todos los lugares apilables en A5–C6 antes de usar el pasillo central.
+  if (!esEspecial(p.estilo) && p.envase !== 'LATA') {
+    const sku = skuDe(p);
+    const apilablesZona = seccion.filter(c => {
+      const torre = estado.torres[c];
+      return torre.length > 0 && (skuDe(torre[torre.length - 1]) !== sku || torre[torre.length - 1].envasado >= p.envasado);
+    });
+    if (apilablesZona.length > 0) return apilablesZona;
+  }
   const centro = [...ORDEN_CENTRO].filter(c => estado.torres[c].length === 0 && puedeColocar(estado, c, p, layout));
   const propias = centro.filter(c => layout[c].tipo === 'LATAS');
   return (propias.length > 0 ? propias : centro).slice(0, 1);
@@ -1389,8 +1403,9 @@ function ejecutarPlanInterno(
 ): { pasos: RawMove[]; final: EstadoInterno; palletsSalen: number } | null {
   let salen = palletsASacar(inicial, fueraIds, layout);
   salen = liberarCentro(inicial, rearmarLatas(inicial, fueraIds, salen, layout), fueraIds);
-  let mejor: { final: EstadoInterno; salen: Record<string, number> } | null = null;
+  let mejor: { final: EstadoInterno; salen: Record<string, number>; pasos: RawMove[] } | null = null;
   let final: EstadoInterno | null = null;
+  let pasosValidos: RawMove[] | null = null;
 
   for (let iter = 0; iter < 60; iter++) {
     let base = clonarEstado(inicial);
@@ -1407,27 +1422,53 @@ function ejecutarPlanInterno(
     final = llenar(base, aGuardar, layout);
     const conflictos = final ? violacionesFecha(final, layout) : [];
 
+    // Si alguna celda contra la pared recibió pallets nuevos pero su interior sigue ocupado, hay que sacar ese interior.
     if (final && conflictos.length === 0) {
-      mejor = { final, salen: { ...salen } };
-      const haySalidas = Object.values(salen).some(k => k > 0);
-      if (!haySalidas && aGuardar.length === 0) break;
-
-      const nuevos = { ...salen };
-      for (const sku of pasilloFaltan(final)) {
-        const quedan = palletsEnCamara(inicial).filter(
-          x => skuDe(x.p) === sku && x.nivel < inicial.torres[x.celda].length - (nuevos[x.celda] ?? 0),
-        );
-        if (quedan.length === 0) continue;
-        quedan.sort((a, b) => compararPalletMasViejoPrimero(a.p, b.p));
-        const { celda, nivel } = quedan[0];
-        nuevos[celda] = inicial.torres[celda].length - nivel;
-        for (const b of bloqueadoresDe(inicial, celda, layout)) {
-          nuevos[b] = inicial.torres[b].length;
+      const bloqueadasPared: string[] = [];
+      for (const [pared, interior] of Object.entries(INTERIOR_DE)) {
+        if (final.torres[pared].length > base.torres[pared].length && base.torres[interior].length > 0) {
+          bloqueadasPared.push(interior);
         }
       }
-      if (JSON.stringify(nuevos) === JSON.stringify(salen)) break;
-      salen = liberarCentro(inicial, nuevos, fueraIds);
-      continue;
+      if (bloqueadasPared.length > 0) {
+        const nuevos = { ...salen };
+        for (const interior of bloqueadasPared) {
+          nuevos[interior] = inicial.torres[interior].length;
+          for (const b of bloqueadoresDe(inicial, interior, layout)) {
+            nuevos[b] = inicial.torres[b].length;
+          }
+        }
+        salen = liberarCentro(inicial, nuevos, fueraIds);
+        continue;
+      }
+
+      const enFinalIdsTmp = new Set(palletsEnCamara(final).map(x => x.p.id));
+      const todosTmp = [...palletsEnCamara(inicial).map(x => x.p), ...inicial.patio];
+      final.patio = todosTmp.filter(p => !enFinalIdsTmp.has(p.id)).sort(compararPalletMasViejoPrimero);
+      const seq = generarSecuencia(inicial, salen, final, layout);
+      if (seq) {
+        mejor = { final, salen: { ...salen }, pasos: seq };
+        pasosValidos = seq;
+        const haySalidas = Object.values(salen).some(k => k > 0);
+        if (!haySalidas && aGuardar.length === 0) break;
+
+        const nuevos = { ...salen };
+        for (const sku of pasilloFaltan(final)) {
+          const quedan = palletsEnCamara(inicial).filter(
+            x => skuDe(x.p) === sku && x.nivel < inicial.torres[x.celda].length - (nuevos[x.celda] ?? 0),
+          );
+          if (quedan.length === 0) continue;
+          quedan.sort((a, b) => compararPalletMasViejoPrimero(a.p, b.p));
+          const { celda, nivel } = quedan[0];
+          nuevos[celda] = inicial.torres[celda].length - nivel;
+          for (const b of bloqueadoresDe(inicial, celda, layout)) {
+            nuevos[b] = inicial.torres[b].length;
+          }
+        }
+        if (JSON.stringify(nuevos) === JSON.stringify(salen)) break;
+        salen = liberarCentro(inicial, nuevos, fueraIds);
+        continue;
+      }
     }
 
     const nuevos = { ...salen };
@@ -1452,23 +1493,18 @@ function ejecutarPlanInterno(
 
   if (
     mejor &&
-    (!final ||
+    (!final || !pasosValidos ||
       violacionesFecha(final, layout).length > 0 ||
       pasilloFaltan(final).length > pasilloFaltan(mejor.final).length)
   ) {
     final = mejor.final;
     salen = mejor.salen;
+    pasosValidos = mejor.pasos;
   }
-  if (!final) return null;
+  if (!final || !pasosValidos) return null;
 
-  const enFinalIds = new Set(palletsEnCamara(final).map(x => x.p.id));
-  const todosPallets = [...palletsEnCamara(inicial).map(x => x.p), ...inicial.patio];
-  final.patio = todosPallets.filter(p => !enFinalIds.has(p.id)).sort(compararPalletMasViejoPrimero);
-
-  const pasos = generarSecuencia(inicial, salen, final, layout);
-  if (!pasos) return null;
   const palletsSalen = Object.values(salen).reduce((a, b) => a + b, 0);
-  return { pasos, final, palletsSalen };
+  return { pasos: pasosValidos, final, palletsSalen };
 }
 
 function distanciaPuerta(celda: string): number {

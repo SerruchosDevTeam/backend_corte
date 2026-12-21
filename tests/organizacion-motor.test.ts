@@ -218,3 +218,29 @@ test('HU-05 regresión: D2 lleno + A1-C3 llenas + especial extra + latas extra -
   assert.ok(res.avisos.some(a => a.tipo === 'especial'));
   assert.ok(res.avisos.some(a => a.tipo === 'horas_fuera' && a.severidad === 'critica'));
 });
+
+test('HU-05 CA-06 regresión: barriles no ocupan A4 (dejando hueco en B4) mientras A5-C6 tenga espacio para apilar', () => {
+  const patio: PalletMotor[] = [
+    // 5 Lager Euro + 3 IPA Slim + 3 Stout Euro + 1 Ámbar Euro + 2 Petainer = 14 barriles (caben de sobra en A5-C6 = 24)
+    makePallet('Lager', 'EURO', 'L1', '2026-12-21'),
+    makePallet('Lager', 'EURO', 'L2', '2026-12-20'),
+    makePallet('Lager', 'EURO', 'L3', '2026-12-16'),
+    makePallet('Lager', 'EURO', 'L4', '2026-12-12'),
+    makePallet('Lager', 'EURO', 'L5', '2026-12-08'),
+    makePallet('IPA', 'SLIM', 'I1', '2026-12-19'),
+    makePallet('IPA', 'SLIM', 'I2', '2026-12-14'),
+    makePallet('IPA', 'SLIM', 'I3', '2026-12-11'),
+    makePallet('Stout', 'EURO', 'S1', '2026-12-18'),
+    makePallet('Stout', 'EURO', 'S2', '2026-12-10'),
+    makePallet('Stout', 'EURO', 'S3', '2026-12-09'),
+    makePallet('Ámbar', 'EURO', 'A1', '2026-12-15'),
+    makePallet('Ámbar', 'PETAINER', 'P1', '2026-12-13'),
+    makePallet('IPA', 'PETAINER', 'P2', '2026-12-21'),
+  ];
+  const res = planificarOrganizacion([], patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  // Ningún barril debe haber ocupado el pasillo central (A4-D4, D3) habiendo espacio en A5-C6
+  for (const celda of ['A4', 'B4', 'C4', 'D4', 'D3']) {
+    assert.equal(res.estadoFinal.torres[celda]?.length ?? 0, 0, `${celda} no debería tener barriles mientras A5-C6 tenga espacio`);
+  }
+});

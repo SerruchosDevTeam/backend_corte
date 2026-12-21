@@ -98,8 +98,8 @@ export const ORDEN_BARRILES = ['A6', 'A5', 'B6', 'B5', 'C6', 'C5'] as const;
 export const ORDEN_CENTRO = ['A4', 'A3', 'B4', 'B3', 'C4', 'C3', 'D4', 'D3'] as const;
 export const ORDEN_LLENADO = ['D2', ...ORDEN_LATAS, ...ORDEN_BARRILES, ...ORDEN_CENTRO] as const;
 
-// HU-05 CA-05 (PO 07-12): desborde de latas en emergencia.
-export const ORDEN_EMERGENCIA_LATAS = ['D3', 'D4', 'C4', 'B4', 'A4'] as const;
+// Desborde de latas en emergencia: de adentro hacia afuera igual que ORDEN_CENTRO (sin dejar huecos en Col. 4).
+export const ORDEN_EMERGENCIA_LATAS = ['A4', 'B4', 'C4', 'D4', 'D3'] as const;
 
 const FILAS_LATAS = [
   ['A1', 'A2', 'A3'],
@@ -637,6 +637,13 @@ function problemasLlenado(estado: EstadoInterno, layout: Record<string, CeldaInf
       if (!latasZonaLlena) {
         const libre = CELDAS_LATA_SECUENCIA.find(c => estado.torres[c].length === 0);
         out.push({ p, celda, nivel, motivo: `ocupa el centro con lugar en su zona (${libre})` });
+      } else {
+        // Sin huecos de adentro hacia afuera en Col. 4 / emergencia (A4 -> B4 -> C4 -> D4 -> D3).
+        const idxEm = ORDEN_EMERGENCIA_LATAS.indexOf(celda as typeof ORDEN_EMERGENCIA_LATAS[number]);
+        const huecoEm = ORDEN_EMERGENCIA_LATAS.slice(0, idxEm).find(c => estado.torres[c].length === 0);
+        if (huecoEm) {
+          out.push({ p, celda, nivel, motivo: `deja un hueco en el centro en ${huecoEm}` });
+        }
       }
       continue;
     } else if (CELDAS_CENTRO_SET.has(celda)) {

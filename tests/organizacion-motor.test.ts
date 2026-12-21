@@ -74,7 +74,7 @@ test('HU-05: caso armado por el PO deja cámara ordenada y secuencia válida', (
   assert.equal(res.estadoFinal.torres['D2']?.[0].lote, '26-112');
 });
 
-test('HU-05 CA-05 (07/12): latas sobrantes desbordan en D3 -> D4 -> C4 -> B4 -> A4 antes de quedar en patio', () => {
+test('HU-05 CA-05: latas sobrantes desbordan de adentro hacia afuera (A4 -> B4 -> C4 -> D4 -> D3) antes de quedar en patio', () => {
   const patio: PalletMotor[] = [];
   for (let i = 1; i <= 15; i++) {
     const dia = String(i).padStart(2, '0');
@@ -82,12 +82,14 @@ test('HU-05 CA-05 (07/12): latas sobrantes desbordan en D3 -> D4 -> C4 -> B4 -> 
   }
   const res = planificarOrganizacion([], patio, { hoyIso: '2026-12-21' });
   assert.equal(res.ordenadaFinal, true);
-  // 9 en zona latas + 5 en emergencia (D3, D4, C4, B4, A4) = 14 en cámara, 1 en patio
+  // 9 en zona latas + 5 en emergencia (A4, B4, C4, D4, D3) = 14 en cámara, 1 en patio
   assert.equal(res.palletsAfuera.length, 1);
   assert.equal(res.palletsAfuera[0].envasado, '2026-10-15');
-  assert.ok(res.estadoFinal.torres['D3']?.[0]?.envase === 'LATA');
-  assert.ok(res.estadoFinal.torres['D4']?.[0]?.envase === 'LATA');
   assert.ok(res.estadoFinal.torres['A4']?.[0]?.envase === 'LATA');
+  assert.ok(res.estadoFinal.torres['B4']?.[0]?.envase === 'LATA');
+  assert.ok(res.estadoFinal.torres['C4']?.[0]?.envase === 'LATA');
+  assert.ok(res.estadoFinal.torres['D4']?.[0]?.envase === 'LATA');
+  assert.ok(res.estadoFinal.torres['D3']?.[0]?.envase === 'LATA');
   assert.ok(res.avisos.some(a => a.tipo === 'emergencia_latas'));
   assert.ok(res.avisos.some(a => a.tipo === 'latas_patio'));
   assert.ok(res.pasos.some(p => p.esEmergencia));
@@ -213,7 +215,12 @@ test('HU-05 regresión: D2 lleno + A1-C3 llenas + especial extra + latas extra -
   // Kombucha K2 queda dentro de A1–C3 (no en D3/col. 4)
   const dondeK2 = Object.entries(res.estadoFinal.torres).find(([, t]) => t.some(p => p.lote === 'K2'))?.[0];
   assert.ok(dondeK2 && ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'].includes(dondeK2), `K2 quedó en ${dondeK2}`);
-  // Latas sobrantes desbordan a emergencia (D3, D4, C4)
+  // Latas sobrantes desbordan de adentro hacia afuera (A4, B4, C4) sin dejar huecos al fondo
+  assert.ok(res.estadoFinal.torres['A4']?.[0]?.envase === 'LATA');
+  assert.ok(res.estadoFinal.torres['B4']?.[0]?.envase === 'LATA');
+  assert.ok(res.estadoFinal.torres['C4']?.[0]?.envase === 'LATA');
+  assert.equal(res.estadoFinal.torres['D4']?.length ?? 0, 0);
+  assert.equal(res.estadoFinal.torres['D3']?.length ?? 0, 0);
   assert.ok(res.avisos.some(a => a.tipo === 'emergencia_latas'));
   assert.ok(res.avisos.some(a => a.tipo === 'especial'));
   assert.ok(res.avisos.some(a => a.tipo === 'horas_fuera' && a.severidad === 'critica'));

@@ -486,14 +486,43 @@ function planLatas(pallets: PalletMotor[], actual?: EstadoInterno): Record<strin
   });
 
   const plan: Record<string, string> = {};
-  const secuenciaTotal = [...CELDAS_LATA_SECUENCIA, ...ORDEN_EMERGENCIA_LATAS];
+  const esSkuEspecial = (sku: string) => esEspecial(sku.split('::')[0] ?? '');
 
   if (orden.length > 3) {
-    let idx = 0;
+    const normalesCeldas = [...CELDAS_LATA_SECUENCIA];
+    const emergenciaCeldas = [...ORDEN_EMERGENCIA_LATAS];
+    const totalTodos = orden.reduce((acc, s) => acc + grupos.get(s)!.length, 0);
+    if (totalTodos <= normalesCeldas.length) {
+      let idx = 0;
+      for (const s of orden) {
+        for (let k = 0; k < grupos.get(s)!.length; k++) {
+          plan[normalesCeldas[idx++]] = s;
+        }
+      }
+      return plan;
+    }
+    // Con desborde hacia emergencia: los especiales reservan lugares dentro de A1–C3 y solo latas normales pasan a D3/col. 4.
+    const totalEsp = orden.filter(esSkuEspecial).reduce((acc, s) => acc + grupos.get(s)!.length, 0);
+    const cupoNormalesEnZona = Math.max(0, normalesCeldas.length - totalEsp);
+    const celdasParaNormales = [
+      ...normalesCeldas.slice(0, cupoNormalesEnZona),
+      ...emergenciaCeldas,
+    ];
+    const celdasParaEspeciales = normalesCeldas.slice(cupoNormalesEnZona);
+
+    let idxNorm = 0;
+    let idxEsp = 0;
     for (const s of orden) {
+      const esp = esSkuEspecial(s);
       for (let k = 0; k < grupos.get(s)!.length; k++) {
-        if (idx < secuenciaTotal.length) {
-          plan[secuenciaTotal[idx++]] = s;
+        if (esp) {
+          if (idxEsp < celdasParaEspeciales.length) {
+            plan[celdasParaEspeciales[idxEsp++]] = s;
+          }
+        } else {
+          if (idxNorm < celdasParaNormales.length) {
+            plan[celdasParaNormales[idxNorm++]] = s;
+          }
         }
       }
     }

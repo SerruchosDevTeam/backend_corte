@@ -187,3 +187,34 @@ test('HU-15 regresión: rearmar torre en la misma celda nunca genera paso origen
     assert.notEqual(paso.origen, paso.destino, `Paso ${paso.numero} inválido: ${paso.origen} -> ${paso.destino}`);
   }
 });
+
+test('HU-05 regresión: D2 lleno + A1-C3 llenas + especial extra + latas extra -> especial queda en A1-C3 y latas desbordan a D3/D4/C4', () => {
+  const camara: EntradaCamaraItem[] = [
+    { celda: 'A1', nivel: 1, pallet: makePallet('IPA', 'LATA', 'L1', '2026-12-18') },
+    { celda: 'A2', nivel: 1, pallet: makePallet('IPA', 'LATA', 'L2', '2026-12-15') },
+    { celda: 'A3', nivel: 1, pallet: makePallet('IPA', 'LATA', 'L3', '2026-12-11') },
+    { celda: 'B1', nivel: 1, pallet: makePallet('Lager', 'LATA', 'L4', '2026-12-19') },
+    { celda: 'B2', nivel: 1, pallet: makePallet('Lager', 'LATA', 'L5', '2026-12-14') },
+    { celda: 'B3', nivel: 1, pallet: makePallet('Lager', 'LATA', 'L6', '2026-12-10') },
+    { celda: 'C1', nivel: 1, pallet: makePallet('Ámbar', 'LATA', 'L7', '2026-12-17') },
+    { celda: 'C2', nivel: 1, pallet: makePallet('Ámbar', 'LATA', 'L8', '2026-12-12') },
+    { celda: 'C3', nivel: 1, pallet: makePallet('Ámbar', 'LATA', 'L9', '2026-12-09') },
+    { celda: 'D2', nivel: 1, pallet: makePallet('Kombucha', 'LATA', 'K1', '2026-12-13') },
+  ];
+  const patio: PalletMotor[] = [
+    makePallet('IPA', 'LATA', 'L10', '2026-12-20', 13),
+    makePallet('Lager', 'LATA', 'L11', '2026-12-21', 1.5),
+    makePallet('Kombucha', 'LATA', 'K2', '2026-12-21', 2),
+  ];
+  const res = planificarOrganizacion(camara, patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  assert.equal(res.palletsAfuera.length, 0);
+  assert.ok(res.pasos.every(p => p.origen !== p.destino));
+  // Kombucha K2 queda dentro de A1–C3 (no en D3/col. 4)
+  const dondeK2 = Object.entries(res.estadoFinal.torres).find(([, t]) => t.some(p => p.lote === 'K2'))?.[0];
+  assert.ok(dondeK2 && ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'].includes(dondeK2), `K2 quedó en ${dondeK2}`);
+  // Latas sobrantes desbordan a emergencia (D3, D4, C4)
+  assert.ok(res.avisos.some(a => a.tipo === 'emergencia_latas'));
+  assert.ok(res.avisos.some(a => a.tipo === 'especial'));
+  assert.ok(res.avisos.some(a => a.tipo === 'horas_fuera' && a.severidad === 'critica'));
+});

@@ -103,6 +103,17 @@ export async function palletOperation(actorId: number, operation:
           compact(item.posicion);
         }
         await tx.movimiento.create({ data: { idUsuario: actorId, idPallet: item.id, idPosicionOrigen: item.entry.idPosicion, fechaMovimiento: now, cantidad, destino: operation.destino } });
+        // HU-19 (CA-01): registrar el despacho en la bitácora.
+        await tx.auditoria.create({
+          data: {
+            idUsuario: actorId,
+            accion: 'DESPACHAR',
+            entidad: 'pallet',
+            idEntidad: item.id,
+            detalle: JSON.stringify({ destino: operation.destino, cantidad }),
+            fechaHora: now,
+          },
+        });
         if (operation.kind === 'dispatch') dispatchSummary = { cantidadDespachada: cantidad, saldo };
       }
     } else if (operation.kind === 'layout') {

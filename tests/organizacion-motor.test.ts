@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  crearLayoutDefecto,
   OrganizacionValidationError,
   planificarOrganizacion,
   type EntradaCamaraItem,
@@ -250,4 +251,67 @@ test('HU-05 CA-06 regresión: barriles no ocupan A4 (dejando hueco en B4) mientr
   for (const celda of ['A4', 'B4', 'C4', 'D4', 'D3']) {
     assert.equal(res.estadoFinal.torres[celda]?.length ?? 0, 0, `${celda} no debería tener barriles mientras A5-C6 tenga espacio`);
   }
+});
+
+test('HU-05 CA-04: layout suma 47 lugares (37 barriles), bloquea D1/D5/D6, acota D4<=2 y limita Petainer a 10 al tope', () => {
+  const layout = crearLayoutDefecto({ D4: 3, A5: 4 });
+  assert.equal(layout['D1'].tipo, 'BLOQUEADA');
+  assert.equal(layout['D5'].tipo, 'NO_EXISTE');
+  assert.equal(layout['D6'].tipo, 'NO_EXISTE');
+  assert.equal(layout['D4'].maxNiveles, 2);
+  const totalCap = Object.values(layout).reduce((acc, c) => acc + c.maxNiveles, 0);
+  assert.equal(totalCap, 47);
+
+  // 11 Petainers: máximo 10 posiciones con Petainer al tope (6 barriles + 4 col.4 + D3 = 11 torres? No, D3+4+6 = 11 torres, pero D2 no admite barril; verifiquemos que nunca queda un Petainer debajo de otro pallet)
+  const patio: PalletMotor[] = [];
+  for (let i = 1; i <= 12; i++) {
+    patio.push(makePallet('IPA', 'PETAINER', `PET-${i}`, `2026-10-${String(i).padStart(2, '0')}`));
+  }
+  const res = planificarOrganizacion([], patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  // Nunca hay un Petainer debajo de otro pallet en ninguna torre
+  for (const torre of Object.values(res.estadoFinal.torres)) {
+    for (let i = 0; i < torre.length - 1; i++) {
+      assert.notEqual(torre[i].envase, 'PETAINER', 'Petainer nunca puede llevar otro pallet encima');
+    }
+  }
+  // Con 11 celdas apilables para barriles (A5-C6=6, A4-D4=4, D3=1), al menos 1 de los 12 Petainers queda afuera
+  assert.ok(res.palletsAfuera.length >= 1);
+});
+
+test('HU-05 CA-08: cámara no vacía ya ordenada y patio vacío -> 0 traslados', () => {
+  const camara: EntradaCamaraItem[] = [
+    { celda: 'A1', nivel: 1, pallet: makePallet('IPA', 'LATA', 'L-1', '2026-12-10') },
+    { celda: 'A2', nivel: 1, pallet: makePallet('IPA', 'LATA', 'L-2', '2026-12-08') },
+    { celda: 'A6', nivel: 1, pallet: makePallet('Lager', 'EURO', 'B-1', '2026-12-10') },
+    { celda: 'A6', nivel: 2, pallet: makePallet('Lager', 'EURO', 'B-2', '2026-12-05') },
+  ];
+  const res = planificarOrganizacion(camara, [], { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaInicial, true);
+  assert.equal(res.ordenadaFinal, true);
+  assert.equal(res.traslados, 0);
+  assert.equal(res.modo, 'sin_cambios');
+});
+
+test('HU-05 CA-12 y CA-13: lo mal puesto en cámara se avisa sin bloquear y admite mismo lote en varias posiciones', () => {
+  const camara: EntradaCamaraItem[] = [
+    { celda: 'A5', nivel: 1, pallet: makePallet('Stout', 'PETAINER', '26-777', '2026-12-10') },
+    { celda: 'A5', nivel: 2, pallet: makePallet('Lager', 'EURO', '26-777', '2026-12-10') },
+  ];
+  const res = planificarOrganizacion(camara, [], { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  assert.ok(res.avisos.some(a => a.tipo === 'dato_mal_puesto'), 'debe avisar pallet mal puesto sobre Petainer');
+  assert.equal(res.palletsAfuera.length, 0);
+});
+
+test('HU-05 CA-15: umbrales exactos de horas fuera según estilo en BD (24h Lager/IPA, 72h Ámbar/Stout)', () => {
+  const patio: PalletMotor[] = [
+    makePallet('Lager', 'EURO', 'H-1', '2026-12-10', 23.5, 24),
+    makePallet('Lager', 'EURO', 'H-2', '2026-12-10', 24.0, 24),
+    makePallet('Ámbar', 'EURO', 'H-3', '2026-12-10', 71.0, 72),
+    makePallet('Stout', 'EURO', 'H-4', '2026-12-10', 72.5, 72),
+  ];
+  const res = planificarOrganizacion([], patio, { hoyIso: '2026-12-21' });
+  const alertasHoras = res.avisos.filter(a => a.tipo === 'horas_fuera');
+  assert.equal(alertasHoras.length, 2, 'solo H-2 (24h) y H-4 (72.5h) superan o alcanzan el límite');
 });

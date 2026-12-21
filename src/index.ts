@@ -14,6 +14,7 @@ import authRouter from './routes/auth';
 import warehousesRouter from './routes/warehouses';
 import palletsRouter from './routes/pallets';
 import actividadRouter from './routes/actividad';
+import organizacionRouter from './routes/organizacion';
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
@@ -57,6 +58,9 @@ app.use('/api/pallets', palletsRouter);
 
 //
 app.use('/api/actividad', actividadRouter);
+
+// HU-05 / HU-15 — Sugerencia de ubicación y organización guiada de la cámara
+app.use('/api/organizacion', organizacionRouter);
 
 // También montamos sin prefijo /api para flexibilidad
 
@@ -129,6 +133,10 @@ app.listen(PORT, () => {
 
   Actividad
     GET    /api/actividad                                 Consultar la actividad reciente
+
+  Organización (HU-05 / HU-15)
+    GET    /api/organizacion/plan                         Calcular plan de sugerencia y ordenamiento
+    POST   /api/organizacion/ejecutar-paso                Confirmar y guardar un paso guiado
 `);
 });
 

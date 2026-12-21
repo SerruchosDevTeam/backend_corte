@@ -1,0 +1,172 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  OrganizacionValidationError,
+  planificarOrganizacion,
+  type EntradaCamaraItem,
+  type PalletMotor,
+} from '../src/lib/organizacion-motor';
+
+let nextId = 1;
+function makePallet(
+  estilo: string,
+  envase: PalletMotor['envase'],
+  lote: string,
+  envasado: string,
+  horasFuera = 0,
+  horasMaxFuera?: number,
+): PalletMotor {
+  const nombreMap: Record<PalletMotor['envase'], string> = {
+    LATA: 'Caja Latas',
+    EURO: 'Barril Euro',
+    SLIM: 'Barril Slim',
+    PETAINER: 'Petainer',
+  };
+  return {
+    id: nextId++,
+    lote,
+    estilo,
+    envase,
+    envaseNombre: nombreMap[envase],
+    cantidad: envase === 'LATA' ? 72 : envase === 'PETAINER' ? 9 : 16,
+    envasado,
+    horasFuera,
+    horasMaxFuera,
+  };
+}
+
+test('HU-05 CA-08: cámara vacía y patio vacío -> 0 traslados y ordenada', () => {
+  const res = planificarOrganizacion([], [], { hoyIso: '2026-12-21' });
+  assert.equal(res.traslados, 0);
+  assert.equal(res.ordenadaInicial, true);
+  assert.equal(res.ordenadaFinal, true);
+  assert.equal(res.modo, 'sin_cambios');
+});
+
+test('HU-05: caso armado por el PO deja cámara ordenada y secuencia válida', () => {
+  const camara: EntradaCamaraItem[] = [
+    { celda: 'A1', nivel: 1, pallet: makePallet('IPA', 'LATA', '26-101', '2026-10-01') },
+    { celda: 'B2', nivel: 1, pallet: makePallet('Ámbar', 'LATA', '26-102', '2026-10-03') },
+    { celda: 'A5', nivel: 1, pallet: makePallet('Lager', 'EURO', '26-103', '2026-10-10') },
+    { celda: 'A5', nivel: 2, pallet: makePallet('Lager', 'EURO', '26-104', '2026-10-02') },
+    { celda: 'B6', nivel: 1, pallet: makePallet('IPA', 'SLIM', '26-105', '2026-10-05') },
+    { celda: 'C4', nivel: 1, pallet: makePallet('Stout', 'EURO', '26-106', '2026-09-20') },
+    { celda: 'D4', nivel: 1, pallet: makePallet('Ámbar', 'EURO', '26-107', '2026-10-12') },
+  ];
+  const patio: PalletMotor[] = [
+    makePallet('Lager', 'EURO', '26-110', '2026-09-25'),
+    makePallet('Stout', 'EURO', '26-111', '2026-10-15'),
+    makePallet('Kombucha', 'LATA', '26-112', '2026-10-08'),
+    makePallet('IPA', 'LATA', '26-113', '2026-10-11'),
+  ];
+
+  const res = planificarOrganizacion(camara, patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaInicial, false);
+  assert.equal(res.ordenadaFinal, true);
+  assert.equal(res.palletsAfuera.length, 0);
+  assert.ok(res.traslados > 0 && res.traslados <= 16, `traslados inesperados: ${res.traslados}`);
+  // Primero salen D4 y C4 al patio (pasillo central)
+  assert.equal(res.pasos[0].origen, 'D4');
+  assert.equal(res.pasos[0].destino, 'PATIO');
+  assert.equal(res.pasos[1].origen, 'C4');
+  assert.equal(res.pasos[1].destino, 'PATIO');
+  // Kombucha termina en D2
+  assert.equal(res.estadoFinal.torres['D2']?.[0].lote, '26-112');
+});
+
+test('HU-05 CA-05 (07/12): latas sobrantes desbordan en D3 -> D4 -> C4 -> B4 -> A4 antes de quedar en patio', () => {
+  const patio: PalletMotor[] = [];
+  for (let i = 1; i <= 15; i++) {
+    const dia = String(i).padStart(2, '0');
+    patio.push(makePallet('IPA', 'LATA', `26-2${dia}`, `2026-10-${dia}`));
+  }
+  const res = planificarOrganizacion([], patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  // 9 en zona latas + 5 en emergencia (D3, D4, C4, B4, A4) = 14 en cámara, 1 en patio
+  assert.equal(res.palletsAfuera.length, 1);
+  assert.equal(res.palletsAfuera[0].envasado, '2026-10-15');
+  assert.ok(res.estadoFinal.torres['D3']?.[0]?.envase === 'LATA');
+  assert.ok(res.estadoFinal.torres['D4']?.[0]?.envase === 'LATA');
+  assert.ok(res.estadoFinal.torres['A4']?.[0]?.envase === 'LATA');
+  assert.ok(res.avisos.some(a => a.tipo === 'emergencia_latas'));
+  assert.ok(res.avisos.some(a => a.tipo === 'latas_patio'));
+  assert.ok(res.pasos.some(p => p.esEmergencia));
+});
+
+test('HU-05 CA-07: prioridad de salida de barriles Stout -> Ambar -> IPA -> Lager', () => {
+  const patio: PalletMotor[] = [];
+  for (let i = 0; i < 15; i++) patio.push(makePallet('Lager', 'EURO', `L-${i}`, '2026-10-10'));
+  for (let i = 0; i < 12; i++) patio.push(makePallet('IPA', 'SLIM', `I-${i}`, '2026-10-10'));
+  for (let i = 0; i < 10; i++) patio.push(makePallet('Ámbar', 'EURO', `A-${i}`, '2026-10-10'));
+  for (let i = 0; i < 7; i++) patio.push(makePallet('Stout', 'EURO', `S-${i}`, '2026-10-10'));
+
+  const res = planificarOrganizacion([], patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  assert.equal(res.palletsAfuera.length, 7);
+  assert.ok(res.palletsAfuera.every(p => p.estilo === 'Stout'));
+});
+
+test('HU-05 CA-15 y CA-16: alertas por horas fuera según cerveza/12h latas y estilo especial tipo IPA Citra', () => {
+  const patio: PalletMotor[] = [
+    makePallet('IPA Citra', 'LATA', '26-501', '2026-10-01', 13, 12),
+    makePallet('Lager', 'LATA', '26-502', '2026-10-02', 13, 24),
+  ];
+  const res = planificarOrganizacion([], patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  // IPA Citra es especial -> va a D2
+  assert.equal(res.estadoFinal.torres['D2']?.[0].lote, '26-501');
+  // Ambos superaron su límite (especial 12h, lata 12h)
+  const alertasHoras = res.avisos.filter(a => a.tipo === 'horas_fuera');
+  assert.equal(alertasHoras.length, 2);
+});
+
+test('HU-05 CA-12: rechaza datos inválidos (fecha futura, posición bloqueada, horas negativas)', () => {
+  assert.throws(
+    () => planificarOrganizacion([], [makePallet('Lager', 'EURO', '26-900', '2027-01-01')], { hoyIso: '2026-12-21' }),
+    OrganizacionValidationError,
+  );
+  assert.throws(
+    () => planificarOrganizacion([{ celda: 'D1', nivel: 1, pallet: makePallet('Lager', 'EURO', '26-901', '2026-10-01') }], [], { hoyIso: '2026-12-21' }),
+    OrganizacionValidationError,
+  );
+  assert.throws(
+    () => planificarOrganizacion([], [makePallet('Lager', 'EURO', '26-902', '2026-10-01', -2)], { hoyIso: '2026-12-21' }),
+    OrganizacionValidationError,
+  );
+});
+
+test('HU-05 CA-11: rendimiento <= 1000 ms con cámara llena (47) + 10 pallets en patio', () => {
+  const camara: EntradaCamaraItem[] = [];
+  const estilosLatas = ['IPA', 'Lager', 'Ámbar'];
+  let idx = 0;
+  for (const f of ['A', 'B', 'C']) {
+    for (const c of ['1', '2', '3']) {
+      const dia = String((idx % 25) + 1).padStart(2, '0');
+      camara.push({ celda: `${f}${c}`, nivel: 1, pallet: makePallet(estilosLatas[idx % 3], 'LATA', `CL-${idx}`, `2026-10-${dia}`) });
+      idx++;
+    }
+  }
+  camara.push({ celda: 'D2', nivel: 1, pallet: makePallet('Kombucha', 'LATA', 'K-1', '2026-10-05') });
+  const torres: Array<[string, number]> = [
+    ['A5', 4], ['A6', 4], ['B5', 4], ['B6', 4], ['C5', 4], ['C6', 4],
+    ['A4', 4], ['B4', 3], ['C4', 2], ['D4', 2], ['D3', 2],
+  ];
+  const estilosBarril = ['Lager', 'IPA', 'Ámbar', 'Stout'];
+  for (const [celda, max] of torres) {
+    for (let n = 1; n <= max; n++) {
+      const dia = String(((idx * 7) % 28) + 1).padStart(2, '0');
+      camara.push({ celda, nivel: n, pallet: makePallet(estilosBarril[idx % 4], 'EURO', `CB-${idx}`, `2026-10-${dia}`) });
+      idx++;
+    }
+  }
+  const patio: PalletMotor[] = [];
+  for (let i = 0; i < 10; i++) {
+    const dia = String(i + 1).padStart(2, '0');
+    patio.push(makePallet('Lager', 'EURO', `PL-${i}`, `2026-09-${dia}`));
+  }
+
+  const res = planificarOrganizacion(camara, patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  assert.equal(res.palletsAfuera.length, 10);
+  assert.ok(res.duracionMs <= 1000, `tardó demasiado: ${res.duracionMs} ms`);
+});

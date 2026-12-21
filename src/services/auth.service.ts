@@ -46,6 +46,17 @@ export async function login({ identificador, password }: LoginInput) {
     throw new ServiceError('Credenciales incorrectas', 401);
   }
 
+  // HU-19 (CA-01): registrar el inicio de sesión en la bitácora.
+  await prisma.auditoria.create({
+    data: {
+      idUsuario: user.idUsuario,
+      accion: 'LOGIN',
+      entidad: 'sesion',
+      idEntidad: user.idUsuario,
+      fechaHora: new Date(),
+    },
+  });
+
   // Determinar el rol de la aplicación
   const nombreTipo = user.tipoUsuario?.nombreTipo ?? 'Operario';
   const appRole = TIPO_A_ROL[nombreTipo] ?? 'JEFE_PLANTA';

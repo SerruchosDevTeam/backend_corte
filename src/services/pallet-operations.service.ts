@@ -77,6 +77,9 @@ export async function palletOperation(actorId: number, operation:
     };
     const levelsAt = (location: Location) => levelsByCell.get(`${'ABCD'[location.row]}:${location.col + 1}`) ?? 0;
     const isCan = (item: typeof items[number]) => mapEnvaseToFrontend(item.entry.pallet.tipoEnvase.nombreEnvase) === 'Lata';
+    const isPetainer = (item: typeof items[number]) =>
+      mapEnvaseToFrontend(item.entry.pallet.tipoEnvase.nombreEnvase) === 'Petainer' ||
+      /petainer/i.test(item.entry.pallet.tipoEnvase.nombreEnvase);
     const now = new Date();
     let dispatchSummary: { cantidadDespachada: number; saldo: number } | undefined;
     if (operation.kind === 'dispatch' || operation.kind === 'dispatch-many') {
@@ -125,6 +128,10 @@ export async function palletOperation(actorId: number, operation:
         if (stack.length > 1 && stack.some(isCan)) throw new PalletOperationError(`La posición ${target} no permite apilar ese envase.`, 400);
         if (new Set(stack.map(p => p.posicion.nivel)).size !== stack.length) throw new PalletOperationError(`Dos pallets quedaron en el mismo nivel de ${target}.`, 400);
         compact(location);
+        const petainers = stack.filter(isPetainer);
+        if (petainers.length > 1 || (petainers.length === 1 && petainers[0].posicion.nivel !== stack.length)) {
+          throw new PalletOperationError(`Un Petainer no puede llevar pallets encima en ${target}; debe ir siempre en el nivel superior.`, 400);
+        }
       }
     } else {
       for (const move of operation.moves) {
@@ -145,6 +152,12 @@ export async function palletOperation(actorId: number, operation:
         if (stack.length >= configuredLevels) throw new PalletOperationError(`La posición ${target} está llena (${stack.length}/${configuredLevels} niveles).`, 400);
         if ((lata && stack.length > 0) || stack.some(isCan)) {
           throw new PalletOperationError(`La posición ${target} no permite apilar ese envase.`, 400);
+        }
+        if (stack.some(isPetainer)) {
+          throw new PalletOperationError(`Un Petainer no puede llevar pallets encima en ${target}.`, 400);
+        }
+        if (isPetainer(item) && nivel <= stack.length) {
+          throw new PalletOperationError(`Un Petainer debe ir siempre en el nivel superior de ${target}.`, 400);
         }
         if (nivel > stack.length + 1) throw new PalletOperationError(`El nivel ${nivel} no está disponible en la posición ${target}.`, 400);
         stack.filter(p => p.posicion.nivel >= nivel).forEach(p => { p.posicion = { ...p.posicion, nivel: p.posicion.nivel + 1 }; });

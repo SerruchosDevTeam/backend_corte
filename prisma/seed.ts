@@ -19,6 +19,7 @@ async function main() {
   await prisma.movimiento.deleteMany();
   await prisma.alerta.deleteMany();
   await prisma.notaCalidad.deleteMany();
+  await prisma.stockBodega2.deleteMany();
   await prisma.palletPosicion.deleteMany();
   await prisma.pallet.deleteMany();
   await prisma.lote.deleteMany();
@@ -109,23 +110,8 @@ async function main() {
   const totalPosiciones = Object.keys(posiciones).length;
   console.log(`   ${totalPosiciones} posiciones creadas`);
 
-  // ── 3. Posiciones de Bodega 2 (lista simple, 6 pallets) ───────────────────
-
-  console.log('📍 Creando posiciones de Bodega 2...');
-
-  const posicionesBodega2: number[] = [];
-  for (let i = 1; i <= 6; i++) {
-    const pos = await prisma.posicion.create({
-      data: {
-        idBodega: bodega2.idBodega,
-        fila: 'A',
-        columna: i.toString(),
-        nivel: 1,
-        espacioFisico: `B2-${i}`,
-      },
-    });
-    posicionesBodega2.push(pos.idPosicion);
-  }
+  // ── 3. Bodega 2 (almacena cajas de latas por lote, sin posiciones de pallet) ─
+  console.log('📍 Bodega 2 configurada por cajas/lote (sin posiciones de pallet)');
 
   // ── 4. Roles y Usuarios (Combinado con AUTH de Pancho) ─────────────────────
 
@@ -333,6 +319,15 @@ async function main() {
 
   console.log(`   ${palletsSeed.length} pallets creados y posicionados`);
 
+  // ── 7b. Stock inicial de ejemplo en Bodega 2 (cajas de latas por lote) ────
+  console.log('🥫 Creando stock inicial de cajas de latas en Bodega 2...');
+  await prisma.stockBodega2.createMany({
+    data: [
+      { idBodega: bodega2.idBodega, idLote: lote016.idLote, cantidadCajas: 105, fechaActualizacion: new Date() },
+      { idBodega: bodega2.idBodega, idLote: lote020.idLote, cantidadCajas: 48, fechaActualizacion: new Date() },
+    ],
+  });
+
   // ── 8. Nota de calidad de ejemplo ──────────────────────────────────────────
 
   console.log('📝 Creando nota de calidad de ejemplo...');
@@ -382,7 +377,7 @@ async function main() {
   console.log('\n✅ Seed finalizado exitosamente! 🚀');
   console.log('   Resumen:');
   console.log(`   - 3 bodegas (Bodega 1, Bodega 2, Patio)`);
-  console.log(`   - ${totalPosiciones} posiciones en Bodega 1 + 6 en Bodega 2`);
+  console.log(`   - ${totalPosiciones} posiciones en Bodega 1 + stock de cajas en Bodega 2`);
   console.log(`   - 5 roles, 4 usuarios`);
   console.log(`   - 5 estilos de cerveza, 4 tipos de envase`);
   console.log(`   - 23 lotes, ${palletsSeed.length} pallets posicionados`);

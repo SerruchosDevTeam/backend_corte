@@ -64,7 +64,7 @@ export async function getPalletEdit(actorId: number, id: number, client = prisma
     const [cervezas, envases, palletsLote] = await Promise.all([
       tx.tipoCerveza.findMany({ where: { OR: [{ activo: true }, { idCerveza: pallet.lote.idCerveza }] }, orderBy: { nombreCerveza: 'asc' } }),
       tx.tipoEnvase.findMany({ where: { OR: [{ activo: true }, { idEnvase: pallet.idEnvase }] }, orderBy: { nombreEnvase: 'asc' } }),
-      tx.pallet.findMany({ where: { idLote: pallet.idLote, estado: { not: 'ELIMINADO' } }, include }),
+      tx.pallet.findMany({ where: { idLote: pallet.idLote, estado: { notIn: ['ELIMINADO', 'DESARMADO'] } }, include }),
     ]);
     const fechas = await fechasEnvasado(tx, palletsLote);
     const notas = await tx.notaCalidad.findMany({
@@ -102,7 +102,7 @@ export async function editPallet(actorId: number, id: number, raw: unknown, clie
   return client.$transaction(async tx => {
     const pallet = await load(tx, actorId, id);
     const palletsLote = input.alcance === 'lote'
-      ? await tx.pallet.findMany({ where: { idLote: pallet.idLote, estado: { not: 'ELIMINADO' } }, include }) : [pallet];
+      ? await tx.pallet.findMany({ where: { idLote: pallet.idLote, estado: { notIn: ['ELIMINADO', 'DESARMADO'] } }, include }) : [pallet];
     if (!palletsLote.some(p => p.idPallet === pallet.idPallet)) throw new ServiceError('El lote cambió. Vuelve a abrir la edición.', 409);
     const fechas = await fechasEnvasado(tx, palletsLote);
     if (revision(pallet, fechas) !== input.revision) throw new ServiceError('El pallet cambió mientras lo editabas. Cierra y vuelve a abrir la edición para revisar los datos actuales.', 409);

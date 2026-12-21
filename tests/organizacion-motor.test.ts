@@ -169,4 +169,21 @@ test('HU-05 CA-11: rendimiento <= 1000 ms con cámara llena (47) + 10 pallets en
   assert.equal(res.ordenadaFinal, true);
   assert.equal(res.palletsAfuera.length, 10);
   assert.ok(res.duracionMs <= 1000, `tardó demasiado: ${res.duracionMs} ms`);
+  assert.ok(res.pasos.every(p => p.origen !== p.destino), 'ningún paso puede tener el mismo origen y destino');
+});
+
+test('HU-15 regresión: rearmar torre en la misma celda nunca genera paso origen === destino (ej. B6 -> B6)', () => {
+  const camara: EntradaCamaraItem[] = [
+    { celda: 'B6', nivel: 1, pallet: makePallet('IPA', 'SLIM', '26-256', '2026-12-21') },
+    { celda: 'B6', nivel: 2, pallet: makePallet('IPA', 'SLIM', '26-239', '2026-12-09') },
+  ];
+  const patio: PalletMotor[] = [
+    makePallet('IPA', 'SLIM', '26-250', '2026-12-19'),
+    makePallet('IPA', 'SLIM', '26-241', '2026-12-10'),
+  ];
+  const res = planificarOrganizacion(camara, patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  for (const paso of res.pasos) {
+    assert.notEqual(paso.origen, paso.destino, `Paso ${paso.numero} inválido: ${paso.origen} -> ${paso.destino}`);
+  }
 });

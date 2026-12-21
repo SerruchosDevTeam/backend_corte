@@ -1238,6 +1238,7 @@ interface RawMove {
 function simular(inicial: EstadoInterno, pasos: RawMove[], layout: Record<string, CeldaInfo>): EstadoInterno | null {
   let estado = clonarEstado(inicial);
   for (const { origen, destino, pallet } of pasos) {
+    if (origen === destino) return null;
     if (origen !== PATIO) {
       const torre = estado.torres[origen];
       if (!torre.length || torre[torre.length - 1].id !== pallet.id || analizar(estado, layout).acceso[origen] !== 0) {
@@ -1324,13 +1325,13 @@ function generarSecuencia(
     estado = ponerEnEstado(quitarDeEstado(estado, PATIO, p.id).nuevo, celda, p);
   }
 
-  // Optimización: un pallet lateral que sale al patio y vuelve a entrar a lateral puede ir directo si no estorba.
+  // Optimización: un pallet lateral que sale al patio y vuelve a entrar a OTRA celda lateral puede ir directo si no estorba.
   let i = 0;
   while (i < pasos.length) {
     const { origen, destino, pallet } = pasos[i];
     if (destino === PATIO && !CELDAS_CENTRO_SET.has(origen)) {
       const j = pasos.findIndex((m, k) => k > i && m.origen === PATIO && m.pallet.id === pallet.id);
-      if (j !== -1 && !CELDAS_CENTRO_SET.has(pasos[j].destino)) {
+      if (j !== -1 && pasos[j].destino !== origen && !CELDAS_CENTRO_SET.has(pasos[j].destino)) {
         const prueba = [
           ...pasos.slice(0, i),
           { origen, destino: pasos[j].destino, pallet },
@@ -1594,8 +1595,12 @@ export function planificarOrganizacion(
   // Enriquecer cada paso con niveles exactos, temporales y marcas de emergencia.
   let sim = clonarEstado(inicial);
   const pasos: PasoOrganizacion[] = plan.pasos.map((m, idx) => {
+    if (m.origen === m.destino) {
+      throw new OrganizacionValidationError(`Error interno de secuencia: paso ${idx + 1} intenta mover ${m.pallet.lote} al mismo origen (${m.origen}).`);
+    }
     const nivelOrigen = m.origen === PATIO ? null : sim.torres[m.origen].length;
-    const nivelDestino = m.destino === PATIO ? null : sim.torres[m.destino].length + 1;
+    const intermedio = quitarDeEstado(sim, m.origen, m.pallet.id).nuevo;
+    const nivelDestino = m.destino === PATIO ? null : intermedio.torres[m.destino].length + 1;
     const temporal = plan.pasos.slice(idx + 1).some(sig => sig.origen === m.destino && sig.pallet.id === m.pallet.id);
     const esEmergencia = m.pallet.envase === 'LATA' && !esEspecial(m.pallet.estilo) && emergenciaSet.has(m.destino);
     const nota = esEmergencia
@@ -1607,7 +1612,7 @@ export function planificarOrganizacion(
           : m.origen === PATIO
             ? 'Entra desde patio'
             : 'Reubicación directa';
-    sim = ponerEnEstado(quitarDeEstado(sim, m.origen, m.pallet.id).nuevo, m.destino, m.pallet);
+    sim = ponerEnEstado(intermedio, m.destino, m.pallet);
     return {
       numero: idx + 1,
       pallet: m.pallet,

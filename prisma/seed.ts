@@ -37,7 +37,7 @@ const NIVELES_CAMARA: Record<string, number> = {
   'A-1': 1, 'A-2': 1, 'A-3': 1,
   'B-1': 1, 'B-2': 1, 'B-3': 1,
   'C-1': 1, 'C-2': 1, 'C-3': 1,
-  'A-4': 4, 'B-4': 3, 'C-4': 2, 'D-4': 4,
+  'A-4': 4, 'B-4': 3, 'C-4': 2, 'D-4': 2,
   'D-2': 1, 'D-3': 2,
   'A-5': 4, 'A-6': 4,
   'B-5': 4, 'B-6': 4,
@@ -135,7 +135,7 @@ async function limpiarBaseDeDatos() {
 async function crearBodegas() {
   console.log('🏭 Creando bodegas...');
   const bodega1 = await prisma.bodega.create({
-    data: { nombre: 'Bodega 1', tipo: TipoBodega.CAMARA_FRIO_1, capacidad: 49 },
+    data: { nombre: 'Bodega 1', tipo: TipoBodega.CAMARA_FRIO_1, capacidad: 47 },
   });
   const bodega2 = await prisma.bodega.create({
     data: { nombre: 'Bodega 2', tipo: TipoBodega.CAMARA_FRIO_2, capacidad: 6 },

@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import { sendSuccess, sendError } from '../lib/apiResponse';
-import { listBitacora } from '../services/bitacora.service';
+import { listBitacora, listBitacoraUsuarios } from '../services/bitacora.service';
 
 const numero = (v: unknown) => {
   const n = Number(v);
@@ -28,5 +28,15 @@ export const getBitacora: RequestHandler = async (req, res) => {
   } catch (error) {
     console.error('Error al obtener la bitácora:', error);
     return sendError(res, 'No se pudo obtener la bitácora', 500);
+  }
+};
+
+// HU-19 (CA-04): lista de usuarios para el filtro de la bitácora.
+export const getBitacoraUsuarios: RequestHandler = async (_req, res) => {
+  try {
+    return sendSuccess(res, await listBitacoraUsuarios());
+  } catch (error) {
+    console.error('Error al obtener los usuarios de la bitácora:', error);
+    return sendError(res, 'No se pudieron obtener los usuarios de la bitácora', 500);
   }
 };

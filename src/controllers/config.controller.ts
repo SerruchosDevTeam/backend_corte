@@ -29,11 +29,11 @@ function saveCatalog(resource: 'envases' | 'cervezas', updating: boolean): Reque
       if (resource === 'envases') {
         const parsed = envaseSchema.safeParse(updating ? req.body : { ...req.body, activo: true });
         if (!parsed.success) return sendError(res, parsed.error.issues[0]?.message ?? 'Ingrese un nombre de envase válido (hasta 100 caracteres), su cantidad máxima y su estado.', 400);
-        return sendSuccess(res, await configService.saveEnvase(parsed.data, updating ? id : undefined), updating ? 200 : 201);
+        return sendSuccess(res, await configService.saveEnvase(req.user!.idUsuario, parsed.data, updating ? id : undefined), updating ? 200 : 201);
       }
       const parsed = cervezaSchema.safeParse(updating ? req.body : { ...req.body, activo: true });
       if (!parsed.success) return sendError(res, 'Ingrese un nombre válido, vida útil y horas fuera de cámara como enteros positivos.', 400);
-      return sendSuccess(res, await configService.saveCerveza(parsed.data, updating ? id : undefined), updating ? 200 : 201);
+      return sendSuccess(res, await configService.saveCerveza(req.user!.idUsuario, parsed.data, updating ? id : undefined), updating ? 200 : 201);
     } catch (error) { return failure(res, error); }
   };
 }
@@ -53,7 +53,7 @@ function saveAlerta(updating: boolean): RequestHandler {
     const parsed = alertSchema.safeParse(updating ? req.body : { ...req.body, activo: true });
     if (!parsed.success) return sendError(res, 'Revise el nombre, tipo y umbral (número entero mayor o igual a cero).', 400);
     const clave = updating ? String('clave' in req.params ? req.params.clave : '') : undefined;
-    try { return sendSuccess(res, await configService.saveAlerta(parsed.data, clave), updating ? 200 : 201); }
+    try { return sendSuccess(res, await configService.saveAlerta(req.user!.idUsuario, parsed.data, clave), updating ? 200 : 201); }
     catch (error) { return failure(res, error); }
   };
 }
@@ -70,7 +70,7 @@ export function changeEstado(resource: 'envases' | 'cervezas' | 'alertas'): Requ
     if (!validId || typeof req.body?.activo !== 'boolean' || Object.keys(req.body).some(key => key !== 'activo')) {
       return sendError(res, 'Indique un identificador válido y el estado activo o inactivo.', 400);
     }
-    try { return sendSuccess(res, await configService.setEstado(resource, id, req.body.activo)); }
+    try { return sendSuccess(res, await configService.setEstado(req.user!.idUsuario, resource, id, req.body.activo)); }
     catch (error) { return failure(res, error); }
   };
 }

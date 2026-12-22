@@ -57,3 +57,17 @@ export async function listBitacora(filtros: FiltrosBitacora, db: PrismaClient = 
     })),
   };
 }
+
+// HU-19 (CA-04): usuarios que aparecen en la bitácora, para poblar el filtro de la vista.
+export async function listBitacoraUsuarios(db: PrismaClient = prisma) {
+  const ids = await db.auditoria.findMany({
+    distinct: ['idUsuario'],
+    select: { idUsuario: true },
+  });
+  const usuarios = await db.usuario.findMany({
+    where: { idUsuario: { in: ids.map(i => i.idUsuario) } },
+    select: { idUsuario: true, nombre: true, apellidoPaterno: true },
+    orderBy: [{ nombre: 'asc' }, { apellidoPaterno: 'asc' }],
+  });
+  return usuarios.map(u => ({ id: u.idUsuario, nombre: `${u.nombre} ${u.apellidoPaterno}` }));
+}

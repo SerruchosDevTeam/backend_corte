@@ -224,8 +224,44 @@ function excAjeno(estado: EstadoInterno, sku: string, layout: Record<string, Cel
     .reduce((acc, x) => acc + x.dig, 0);
 }
 
-function candidatosPosicion(estado: EstadoInterno, p: PalletMotor, layout: Record<string, CeldaInfo>): string[] {
-  const seccion = seccionesDe(p).filter(c => puedeColocar(estado, c, p, layout));
+function celdasLibresParaPetainer(estado: EstadoInterno, layout: Record<string, CeldaInfo>): number {
+  let count = 0;
+  for (const c of TODAS_CELDAS) {
+    const info = layout[c];
+    if (info.tipo !== 'BARRILES' && info.tipo !== 'MIXTA' && info.tipo !== 'EXTRA') continue;
+    const torre = estado.torres[c];
+    if (torre.length >= info.maxNiveles) continue;
+    if (torre.length > 0 && (torre[torre.length - 1].envase === 'LATA' || torre[torre.length - 1].envase === 'PETAINER')) {
+      continue;
+    }
+    count++;
+  }
+  return count;
+}
+
+function puedeColocarConReserva(
+  estado: EstadoInterno,
+  celda: string,
+  p: PalletMotor,
+  layout: Record<string, CeldaInfo>,
+  petainersPendientes: number,
+): boolean {
+  if (!puedeColocar(estado, celda, p, layout)) return false;
+  if (petainersPendientes <= 0 || p.envase === 'PETAINER' || p.envase === 'LATA' || esEspecial(p.estilo)) {
+    return true;
+  }
+  const llenaTorre = estado.torres[celda].length + 1 >= layout[celda].maxNiveles;
+  if (!llenaTorre) return true;
+  return celdasLibresParaPetainer(estado, layout) - 1 >= petainersPendientes;
+}
+
+function candidatosPosicion(
+  estado: EstadoInterno,
+  p: PalletMotor,
+  layout: Record<string, CeldaInfo>,
+  petainersPendientes = 0,
+): string[] {
+  const seccion = seccionesDe(p).filter(c => puedeColocarConReserva(estado, c, p, layout, petainersPendientes));
   if (esEspecial(p.estilo) && seccion.includes('D2')) return ['D2'];
   const laterales = seccion.filter(c => estado.torres[c].length === 0 && (!(c in PARED_DE) || estado.torres[PARED_DE[c]].length > 0));
   if (laterales.length > 0) return laterales;
@@ -239,7 +275,7 @@ function candidatosPosicion(estado: EstadoInterno, p: PalletMotor, layout: Recor
     });
     if (apilables.length > 0) return apilables;
   }
-  const centro = [...ORDEN_CENTRO].filter(c => estado.torres[c].length === 0 && puedeColocar(estado, c, p, layout));
+  const centro = [...ORDEN_CENTRO].filter(c => estado.torres[c].length === 0 && puedeColocarConReserva(estado, c, p, layout, petainersPendientes));
   const propias = centro.filter(c => layout[c].tipo === 'LATAS');
   return (propias.length > 0 ? propias : centro).slice(0, 1);
 }
@@ -274,15 +310,22 @@ function elegirMejorDestino(
 
 function llenarZonas(base: EstadoInterno, aGuardar: PalletMotor[], layout: Record<string, CeldaInfo>): EstadoInterno | null {
   let estado = clonarEstado(base);
-  const secciones = [
-    aGuardar.filter(p => esEspecial(p.estilo)),
-    aGuardar.filter(p => !esEspecial(p.estilo) && p.envase === 'LATA'),
-    aGuardar.filter(p => !esEspecial(p.estilo) && p.envase !== 'LATA'),
+  const especiales = aGuardar.filter(p => esEspecial(p.estilo));
+  const latas = aGuardar.filter(p => !esEspecial(p.estilo) && p.envase === 'LATA');
+  const barrilesRegulares = aGuardar.filter(p => !esEspecial(p.estilo) && p.envase !== 'LATA' && p.envase !== 'PETAINER');
+  const petainers = aGuardar.filter(p => !esEspecial(p.estilo) && p.envase === 'PETAINER');
+  // Los Petainers van al final (siempre al tope) para nunca sellar celdas que requieren barriles regulares.
+  const secciones: Array<{ pallets: PalletMotor[]; reservaPetainers: number }> = [
+    { pallets: especiales, reservaPetainers: 0 },
+    { pallets: latas, reservaPetainers: 0 },
+    { pallets: barrilesRegulares, reservaPetainers: petainers.length },
+    { pallets: petainers, reservaPetainers: 0 },
   ];
   const enZona = ORDEN_BARRILES.reduce((acc, c) => acc + estado.torres[c].length, 0);
-  const altura = Math.min(4, Math.max(1, Math.ceil((secciones[2].length + enZona) / ORDEN_BARRILES.length)));
+  const totalBarriles = barrilesRegulares.length + petainers.length;
+  const altura = Math.min(4, Math.max(1, Math.ceil((totalBarriles + enZona) / ORDEN_BARRILES.length)));
 
-  for (const pallets of secciones) {
+  for (const { pallets, reservaPetainers } of secciones) {
     const grupos = new Map<string, PalletMotor[]>();
     for (const p of pallets) {
       const s = skuDe(p);
@@ -308,14 +351,14 @@ function llenarZonas(base: EstadoInterno, aGuardar: PalletMotor[], layout: Recor
         const completa = torreActual !== null && (restantes.length + estado.torres[torreActual].length >= limite);
         const tope = completa ? limite : altura;
         let destino: string;
-        if (torreActual && estado.torres[torreActual].length < tope && puedeColocar(estado, torreActual, p, layout)) {
+        if (torreActual && estado.torres[torreActual].length < tope && puedeColocarConReserva(estado, torreActual, p, layout, reservaPetainers)) {
           destino = torreActual;
         } else {
-          let opciones = candidatosPosicion(estado, p, layout);
+          let opciones = candidatosPosicion(estado, p, layout, reservaPetainers);
           if (opciones.length === 0) {
             opciones = TODAS_CELDAS.filter(c => {
               const torre = estado.torres[c];
-              if (torre.length === 0 || !puedeColocar(estado, c, p, layout)) return false;
+              if (torre.length === 0 || !puedeColocarConReserva(estado, c, p, layout, reservaPetainers)) return false;
               const topeP = torre[torre.length - 1];
               return skuDe(topeP) !== sku || topeP.envasado >= p.envasado;
             });

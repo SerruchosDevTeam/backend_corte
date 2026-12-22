@@ -347,3 +347,45 @@ test('HU-05 + HU-09/08/07: compatibilidad con formato oficial de lote AA-XXX (26
   const torreLager = Object.values(res.estadoFinal.torres).find(t => t.some(p => p.lote === '25-999'))!;
   assert.equal(torreLager[torreLager.length - 1].lote, '25-999');
 });
+
+test('HU-05 CA-04 regresión: 12 Petainers + 10 Barriles Euro/Slim + Latas -> entran 11 Petainers al tope y 1 queda en patio', () => {
+  const camara: EntradaCamaraItem[] = [
+    { celda: 'A1', nivel: 1, pallet: makePallet('IPA', 'LATA', '26-401', '2026-12-18') },
+    { celda: 'D2', nivel: 1, pallet: makePallet('Kombucha', 'LATA', '26-406', '2026-12-16') },
+    { celda: 'A6', nivel: 1, pallet: makePallet('Lager', 'EURO', '26-407', '2026-12-19') },
+    { celda: 'A6', nivel: 2, pallet: makePallet('Lager', 'EURO', '26-408', '2026-12-15') },
+    { celda: 'A6', nivel: 3, pallet: makePallet('Lager', 'EURO', '26-409', '2026-12-11') },
+    { celda: 'B6', nivel: 1, pallet: makePallet('IPA', 'SLIM', '26-410', '2026-12-18') },
+    { celda: 'B6', nivel: 2, pallet: makePallet('IPA', 'SLIM', '26-411', '2026-12-13') },
+    { celda: 'C6', nivel: 1, pallet: makePallet('Stout', 'EURO', '26-412', '2026-12-10') },
+    { celda: 'A5', nivel: 1, pallet: makePallet('Ámbar', 'EURO', '26-413', '2026-12-16') },
+    { celda: 'A5', nivel: 2, pallet: makePallet('Ámbar', 'EURO', '26-414', '2026-12-12') },
+  ];
+  const patio: PalletMotor[] = [
+    makePallet('Lager', 'PETAINER', '26-420', '2026-12-09', 4),
+    makePallet('Lager', 'PETAINER', '26-421', '2026-12-10', 3.5),
+    makePallet('Lager', 'PETAINER', '26-422', '2026-12-11', 3),
+    makePallet('IPA', 'PETAINER', '26-423', '2026-12-12', 5),
+    makePallet('IPA', 'PETAINER', '26-424', '2026-12-13', 2),
+    makePallet('IPA', 'PETAINER', '26-425', '2026-12-14', 2),
+    makePallet('Ámbar', 'PETAINER', '26-426', '2026-12-15', 1.5),
+    makePallet('Ámbar', 'PETAINER', '26-427', '2026-12-16', 1.5),
+    makePallet('Ámbar', 'PETAINER', '26-428', '2026-12-17', 1),
+    makePallet('Stout', 'PETAINER', '26-429', '2026-12-18', 1),
+    makePallet('Stout', 'PETAINER', '26-430', '2026-12-19', 1),
+    makePallet('Stout', 'PETAINER', '26-431', '2026-12-21', 0.5),
+    makePallet('Lager', 'EURO', '26-434', '2026-12-21', 2),
+    makePallet('Stout', 'EURO', '26-435', '2026-12-20', 2),
+  ];
+  const res = planificarOrganizacion(camara, patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  assert.equal(res.palletsAfuera.length, 1);
+  assert.equal(res.palletsAfuera[0].envase, 'PETAINER');
+  assert.equal(res.palletsAfuera[0].lote, '26-431');
+  for (const torre of Object.values(res.estadoFinal.torres)) {
+    for (let i = 0; i < torre.length - 1; i++) {
+      assert.notEqual(torre[i].envase, 'PETAINER');
+      assert.notEqual(torre[i].envase, 'LATA');
+    }
+  }
+});

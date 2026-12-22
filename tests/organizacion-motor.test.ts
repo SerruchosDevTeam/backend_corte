@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  compararCodigoLote,
   crearLayoutDefecto,
+  esFormatoLoteValido,
+  hoyChileIso,
   OrganizacionValidationError,
   planificarOrganizacion,
   type EntradaCamaraItem,
@@ -314,4 +317,33 @@ test('HU-05 CA-15: umbrales exactos de horas fuera según estilo en BD (24h Lage
   const res = planificarOrganizacion([], patio, { hoyIso: '2026-12-21' });
   const alertasHoras = res.avisos.filter(a => a.tipo === 'horas_fuera');
   assert.equal(alertasHoras.length, 2, 'solo H-2 (24h) y H-4 (72.5h) superan o alcanzan el límite');
+});
+
+test('HU-05 + HU-09/08/07: compatibilidad con formato oficial de lote AA-XXX (26-001 a 26-999 y año anterior)', () => {
+  assert.equal(esFormatoLoteValido('26-001', 26), true);
+  assert.equal(esFormatoLoteValido('26-999', 26), true);
+  assert.equal(esFormatoLoteValido('25-998', 26), true);
+  assert.equal(esFormatoLoteValido('26-000', 26), false);
+  assert.equal(esFormatoLoteValido('27-001', 26), false);
+  assert.equal(esFormatoLoteValido('LA2', 26), false);
+
+  assert.ok(compararCodigoLote('25-999', '26-001') < 0);
+  assert.ok(compararCodigoLote('26-009', '26-010') < 0);
+  assert.ok(compararCodigoLote('26-099', '26-100') < 0);
+  assert.match(hoyChileIso(), /^\d{4}-\d{2}-\d{2}$/);
+
+  // Dos lotes de cocción el mismo día (26-001 y 26-002): el motor los ordena limpiamente y deja cámara ordenada
+  const patio: PalletMotor[] = [
+    makePallet('Lager', 'EURO', '26-002', '2026-12-21'),
+    makePallet('Lager', 'EURO', '26-001', '2026-12-21'),
+    makePallet('Lager', 'EURO', '25-999', '2025-12-30'),
+    makePallet('IPA', 'LATA', '26-999', '2026-12-21'),
+  ];
+  const res = planificarOrganizacion([], patio, { hoyIso: '2026-12-21' });
+  assert.equal(res.ordenadaFinal, true);
+  assert.equal(res.palletsAfuera.length, 0);
+  assert.ok(res.pasos.every(p => p.origen !== p.destino));
+  // 25-999 (más antiguo) queda en el tope de su torre de Lager Euro
+  const torreLager = Object.values(res.estadoFinal.torres).find(t => t.some(p => p.lote === '25-999'))!;
+  assert.equal(torreLager[torreLager.length - 1].lote, '25-999');
 });

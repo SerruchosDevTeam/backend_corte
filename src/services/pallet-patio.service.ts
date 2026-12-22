@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 import { palletPermissions } from './pallet-permissions.service';
 import { DESTINO_ELIMINACION_PATIO, DESTINO_TRASPASO_PATIO } from '../lib/movimientos';
+import { registrarAuditoria } from './auditoria.service';
 
 const PALLET_INCLUDE = {
   lote: { include: { tipoCerveza: true } },
@@ -93,23 +94,21 @@ async function registrarDevolucion(tx: Prisma.TransactionClient, ctx: Devolucion
       destino: DESTINO_TRASPASO_PATIO,
     },
   });
-  await tx.auditoria.create({
-    data: {
-      idUsuario: actorId,
-      idEntidad: pallet.idPallet,
-      entidad: 'pallet',
-      accion: 'DEVOLVER_PATIO',
-      fechaHora: now,
-      detalle: JSON.stringify({
-        lote: pallet.lote.codigoLote,
-        estilo: pallet.lote.tipoCerveza.nombreCerveza,
-        envase: pallet.tipoEnvase.nombreEnvase,
-        cantidad: current.cantidad,
-        posicionOrigen,
-        estadoAnterior: 'EN_CAMARA',
-        estadoNuevo: 'PATIO',
-        ubicacionDestino: patio.nombre,
-      }),
+  await registrarAuditoria(tx, {
+    idUsuario: actorId,
+    idEntidad: pallet.idPallet,
+    entidad: 'pallet',
+    accion: 'DEVOLVER_PATIO',
+    fechaHora: now,
+    detalleExtra: {
+      lote: pallet.lote.codigoLote,
+      estilo: pallet.lote.tipoCerveza.nombreCerveza,
+      envase: pallet.tipoEnvase.nombreEnvase,
+      cantidad: current.cantidad,
+      posicionOrigen,
+      estadoAnterior: 'EN_CAMARA',
+      estadoNuevo: 'PATIO',
+      ubicacionDestino: patio.nombre,
     },
   });
 }
@@ -151,22 +150,20 @@ export async function eliminarPalletPatio(actorId: number, id: number, client = 
     if (!pallet) throw new ServiceError('El pallet ya no existe.', 404);
     const posicion = exigirUbicacion(pallet, REGLA_PATIO);
     const fechaHora = new Date();
-    await tx.auditoria.create({
-      data: {
-        idUsuario: actorId,
-        idEntidad: id,
-        entidad: 'pallet',
-        accion: 'ELIMINAR',
-        fechaHora,
-        detalle: JSON.stringify({
-          lote: pallet.lote.codigoLote,
-          estilo: pallet.lote.tipoCerveza.nombreCerveza,
-          envase: pallet.tipoEnvase.nombreEnvase,
-          cantidad: pallet.cantidadProductos,
-          estadoAnterior: pallet.estado,
-          estadoNuevo: 'ELIMINADO',
-          ubicacion: posicion.posicion.bodega.nombre,
-        }),
+    await registrarAuditoria(tx, {
+      idUsuario: actorId,
+      idEntidad: id,
+      entidad: 'pallet',
+      accion: 'ELIMINAR',
+      fechaHora,
+      detalleExtra: {
+        lote: pallet.lote.codigoLote,
+        estilo: pallet.lote.tipoCerveza.nombreCerveza,
+        envase: pallet.tipoEnvase.nombreEnvase,
+        cantidad: pallet.cantidadProductos,
+        estadoAnterior: pallet.estado,
+        estadoNuevo: 'ELIMINADO',
+        ubicacion: posicion.posicion.bodega.nombre,
       },
     });
     await tx.pallet.update({ where: { idPallet: id }, data: { estado: 'ELIMINADO' } });

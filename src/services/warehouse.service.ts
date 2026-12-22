@@ -36,12 +36,11 @@ interface WarehouseGridResponse {
     totalPallets: number;
     capacidad: number;
     ocupacion: number;
+    enTransito: number;
   };
 }
 
-export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResponse> {
-  let warehouseId = parseInt(rawId, 10);
-
+async function resolveWarehouseId(rawId: string): Promise<number> {
   if (rawId === 'main') {
     const bodegaPrincipal = await prisma.bodega.findFirst({
       where: { tipo: 'CAMARA_FRIO_1' },
@@ -49,92 +48,95 @@ export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResp
     if (!bodegaPrincipal) {
       throw new ServiceError('Cámara principal no encontrada', 404);
     }
-    warehouseId = bodegaPrincipal.idBodega;
+    return bodegaPrincipal.idBodega;
   }
 
+  const warehouseId = parseInt(rawId, 10);
   if (isNaN(warehouseId) || warehouseId <= 0) {
     throw new ServiceError('ID de bodega inválido', 400);
   }
+  return warehouseId;
+}
 
-  // 1. Obtener la bodega
-  const bodega = await prisma.bodega.findUnique({
-    where: { idBodega: warehouseId },
-  });
+interface PalletPosicionWithRelations {
+  pallet: {
+    idPallet: number;
+    fechaIngreso: Date;
+    fechaVencimiento: Date;
+    estado: Parameters<typeof mapEstadoToFrontend>[0];
+    cantidadProductos: number;
+    lote: { codigoLote: string; tipoCerveza: { nombreCerveza: string } };
+    tipoEnvase: { nombreEnvase: string };
+  };
+  posicion: { fila: string; columna: string; nivel: number };
+}
 
+function mapPalletToFrontend(pp: PalletPosicionWithRelations, fechas: Map<number, string>): FrontendPallet {
+  const { pallet, posicion } = pp;
+  return {
+    id: pallet.idPallet.toString(),
+    lote: pallet.lote.codigoLote,
+    estilo: mapEstiloToFrontend(pallet.lote.tipoCerveza.nombreCerveza),
+    fechaEnvasado: new Date(`${fechas.get(pallet.idPallet)!}T00:00:00Z`).toISOString(),
+    fechaIngreso: pallet.fechaIngreso.toISOString(),
+    fechaVencimiento: pallet.fechaVencimiento.toISOString(),
+    posicion: {
+      row: mapFilaToRow(posicion.fila),
+      col: mapColumnaToCol(posicion.columna),
+      nivel: posicion.nivel,
+    },
+    estado: mapEstadoToFrontend(pallet.estado),
+    cantidad: pallet.cantidadProductos,
+    envase: mapEnvaseToFrontend(pallet.tipoEnvase.nombreEnvase),
+    envaseNombre: pallet.tipoEnvase.nombreEnvase,
+  };
+}
+
+export async function getWarehouseGrid(rawId: string): Promise<WarehouseGridResponse> {
+  const warehouseId = await resolveWarehouseId(rawId);
+  const bodega = await prisma.bodega.findUnique({ where: { idBodega: warehouseId } });
   if (!bodega) {
     throw new ServiceError('Bodega no encontrada', 404);
   }
 
-  // 2. Obtener todos los pallets con posición en esta bodega
-  //    Hacemos el query a través de PalletPosicion → Posicion (filtrada por bodega)
-  const palletPosiciones = await prisma.palletPosicion.findMany({
-    where: {
-      posicion: {
-        idBodega: warehouseId,
+  const [palletPosiciones, enTransito] = await Promise.all([
+    prisma.palletPosicion.findMany({
+      where: {
+        posicion: { idBodega: warehouseId },
+        ...(bodega.tipo === 'CAMARA_FRIO_1' ? { pallet: { estado: 'EN_CAMARA' as const } } : {}),
       },
-      ...(bodega.tipo === 'CAMARA_FRIO_1' ? { pallet: { estado: 'EN_CAMARA' as const } } : {}),
-    },
-    include: {
-      pallet: {
-        include: {
-          lote: {
-            include: {
-              tipoCerveza: true,
-            },
+      include: {
+        pallet: {
+          include: {
+            lote: { include: { tipoCerveza: true } },
+            tipoEnvase: true,
           },
-          tipoEnvase: true,
         },
+        posicion: true,
       },
-      posicion: true,
-    },
-  });
+    }),
+    prisma.pallet.count({ where: { estado: 'EN_CAMION' } }),
+  ]);
 
-  // 3. Transformar al formato del frontend
   const fechas = await fechasEnvasado(prisma, palletPosiciones.map(pp => pp.pallet));
-  const pallets: FrontendPallet[] = palletPosiciones.map((pp) => {
-    const { pallet, posicion } = pp;
-
-    return {
-      id: pallet.idPallet.toString(),
-      lote: pallet.lote.codigoLote,
-      estilo: mapEstiloToFrontend(pallet.lote.tipoCerveza.nombreCerveza),
-      fechaEnvasado: new Date(`${fechas.get(pallet.idPallet)!}T00:00:00Z`).toISOString(),
-      fechaIngreso: pallet.fechaIngreso.toISOString(),
-      fechaVencimiento: pallet.fechaVencimiento.toISOString(),
-      posicion: {
-        row: mapFilaToRow(posicion.fila),
-        col: mapColumnaToCol(posicion.columna),
-        nivel: posicion.nivel,
-      },
-      estado: mapEstadoToFrontend(pallet.estado),
-      cantidad: pallet.cantidadProductos,
-      envase: mapEnvaseToFrontend(pallet.tipoEnvase.nombreEnvase),
-      envaseNombre: pallet.tipoEnvase.nombreEnvase,
-    };
-  });
-
-  // 4. Calcular estadísticas
-  const palletsEnCamara = pallets.filter((p) => p.estado === 'En Cámara');
+  const pallets = palletPosiciones.map(pp => mapPalletToFrontend(pp, fechas));
+  const palletsEnCamara = pallets.filter(p => p.estado === 'En Cámara');
   const capacidad = Number(bodega.capacidad);
 
-  const response: WarehouseGridResponse = {
+  return {
     warehouse: {
       id: bodega.idBodega,
       nombre: bodega.nombre,
       tipo: bodega.tipo,
       capacidad,
     },
-    grid: {
-      rows: 4,
-      cols: 6,
-    },
+    grid: { rows: 4, cols: 6 },
     pallets,
     stats: {
       totalPallets: palletsEnCamara.length,
       capacidad,
       ocupacion: capacidad > 0 ? +(palletsEnCamara.length / capacidad).toFixed(2) : 0,
+      enTransito,
     },
   };
-
-  return response;
 }

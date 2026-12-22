@@ -10,7 +10,7 @@ export async function getWarehouseInventory(actorId: number, tipo: 'PATIO' | 'CA
   const posiciones = await prisma.palletPosicion.findMany({
     where: {
       posicion: { idBodega: { in: bodegas.map(b => b.idBodega) } },
-      pallet: { is: { estado: { not: 'ELIMINADO' } } },
+      pallet: { is: { estado: { notIn: ['ELIMINADO', 'DESARMADO'] } } },
     },
     include: { posicion: { include: { bodega: true } }, pallet: { include: { tipoEnvase: true, lote: { include: { tipoCerveza: true } } } } },
     orderBy: { idPallet: 'asc' },
@@ -42,7 +42,7 @@ export async function getWarehousePalletDetail(actorId: number, idPallet: number
       },
     },
   });
-  if (!pallet || pallet.estado === 'ELIMINADO' || pallet.posicionActual?.posicion.bodega.tipo !== tipo) {
+  if (!pallet || pallet.estado === 'ELIMINADO' || pallet.estado === 'DESARMADO' || pallet.posicionActual?.posicion.bodega.tipo !== tipo) {
     throw new ServiceError(`El pallet no está disponible en ${tipo === 'PATIO' ? 'Patio' : 'Bodega 2'}.`, 404);
   }
   const { posicionActual } = pallet;
@@ -82,7 +82,7 @@ export async function getCompleteInventory(actorId: number, client = prisma) {
   const posiciones = await client.palletPosicion.findMany({
     where: {
       posicion: { idBodega: { in: warehouses.map(b => b.idBodega) } },
-      pallet: { is: { estado: { not: 'ELIMINADO' } } },
+      pallet: { is: { estado: { notIn: ['ELIMINADO', 'DESARMADO'] } } },
     },
     include: {
       posicion: { include: { bodega: true } },

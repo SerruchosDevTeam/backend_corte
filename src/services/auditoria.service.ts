@@ -17,6 +17,8 @@ export interface EntradaAuditoria {
   /** Contexto adicional (lote, estilo, etc.). */
   detalleExtra?: Record<string, unknown>;
   motivo?: string;
+  /** Marca temporal compartida con el movimiento de la misma transacción. */
+  fechaHora?: Date;
 }
 
 /**
@@ -37,7 +39,7 @@ export async function registrarAuditoria(db: AuditWriter, entrada: EntradaAudito
       idEntidad: entrada.idEntidad ?? null,
       detalle: Object.keys(detalle).length ? JSON.stringify(detalle) : null,
       motivo: entrada.motivo ?? null,
-      fechaHora: new Date(),
+      fechaHora: entrada.fechaHora ?? new Date(),
     },
   });
 }

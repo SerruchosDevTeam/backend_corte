@@ -20,6 +20,7 @@ enum EstadoPallet {
   ENTREGADO
   RESERVADO
   ELIMINADO
+  DESARMADO
 }
 
 enum TipoBodega {
@@ -51,8 +52,9 @@ model Lote {
   codigoLote     String   @unique @map("codigo_lote") @db.VarChar(50)
 
   // Relaciones
-  tipoCerveza TipoCerveza @relation(fields: [idCerveza], references: [idCerveza])
-  pallets     Pallet[]
+  tipoCerveza  TipoCerveza    @relation(fields: [idCerveza], references: [idCerveza])
+  pallets      Pallet[]
+  stockBodega2 StockBodega2[]
 
   @@map("lote")
 }
@@ -204,9 +206,26 @@ model Bodega {
   capacidad Decimal    @db.Decimal(12, 2)
 
   // Relaciones
-  posiciones Posicion[]
+  posiciones   Posicion[]
+  stockBodega2 StockBodega2[]
 
   @@map("bodega")
+}
+
+// HU-18 CA-01: Bodega 2 almacena solo cajas de latas por lote (no guarda pallets).
+model StockBodega2 {
+  idStock            Int      @id @default(autoincrement()) @map("id_stock")
+  idBodega           Int      @map("id_bodega")
+  idLote             Int      @map("id_lote")
+  cantidadCajas      Int      @map("cantidad_cajas")
+  fechaActualizacion DateTime @map("fecha_actualizacion") @db.DateTime(0)
+
+  // Relaciones
+  bodega Bodega @relation(fields: [idBodega], references: [idBodega])
+  lote   Lote   @relation(fields: [idLote], references: [idLote])
+
+  @@unique([idBodega, idLote])
+  @@map("stock_bodega_2")
 }
 
 model Posicion {

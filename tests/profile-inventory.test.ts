@@ -38,7 +38,7 @@ test('perfil autenticado y separación de inventarios por ubicación', async () 
     }) as any;
     for (const [key, type, id] of [['patio', 'PATIO', 10], ['bodega-2', 'CAMARA_FRIO_2', 20]]) {
       res = response(); await getWarehouseInventory({ params: { location: key }, user: { idUsuario: 7 } } as any, res as any);
-      assert.equal(location, type); assert.deepEqual(positionsFilter, { posicion: { idBodega: { in: [id] } }, pallet: { is: { estado: { not: 'ELIMINADO' } } } });
+      assert.equal(location, type); assert.deepEqual(positionsFilter, { posicion: { idBodega: { in: [id] } }, pallet: { is: { estado: { notIn: ['ELIMINADO', 'DESARMADO'] } } } });
       assert.equal(res.body.data.rows[0].envase, 'Barril Euro 30L'); assert.equal(res.body.data.rows[0].cantidad, 12);
       assert.equal(res.body.data.rows[0].fechaEnvasado, '2025-12-30T00:00:00.000Z');
       assert.equal(res.body.data.rows[0].cerveza, 'IPA');

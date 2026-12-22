@@ -14,6 +14,7 @@ const ESTADO_MAP: Record<EstadoPallet, string> = {
   ENTREGADO: 'Entregado',
   RESERVADO: 'Reservado',
   ELIMINADO: 'Eliminado',
+  DESARMADO: 'Desarmado',
 };
 
 export const mapEstadoToFrontend = (estado: EstadoPallet): string =>

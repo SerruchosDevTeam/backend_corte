@@ -56,3 +56,22 @@ test('la baja con movimiento y auditoría aparece una sola vez y no cuenta como 
   assert.equal(actividad[0].cantidad, 32);
   assert.match(actividad[0].descripcion, /#145 marcado como Eliminado/);
 });
+
+test('HU-18: devolver a Patio aparece como Movimiento (traspaso) y no como Despacho', async () => {
+  const fechaHora = new Date('2026-12-10T18:00:00Z');
+  const usuario = { nombre: 'Marcela', apellidoPaterno: 'Soto' };
+  const db = {
+    movimiento: { findMany: async () => [{
+      idMovimiento: 20, idPallet: 50, idPosicionOrigen: 101, idPosicionDestino: 900,
+      destino: 'Patio', fechaMovimiento: fechaHora, cantidad: 16, usuario,
+      posicionOrigen: { espacioFisico: null, fila: 'A', columna: '5', nivel: 1, bodega: { nombre: 'Bodega 1', tipo: 'CAMARA_FRIO_1' } },
+      posicionDestino: { espacioFisico: null, fila: 'P', columna: '1', nivel: 1, bodega: { nombre: 'El Patio', tipo: 'PATIO' } },
+      pallet: { lote: { codigoLote: '26-005', tipoCerveza: { nombreCerveza: 'Lager' } } },
+    }] },
+    auditoria: { findMany: async () => [] },
+  } as any;
+  const actividad = await listActividad(db);
+  assert.equal(actividad.length, 1);
+  assert.equal(actividad[0].tipo, 'Movimiento');
+  assert.equal(actividad[0].descripcion, 'Traspaso desde A5 · Nivel 1 hacia Patio');
+});

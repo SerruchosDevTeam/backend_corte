@@ -15,6 +15,7 @@ import warehousesRouter from './routes/warehouses';
 import palletsRouter from './routes/pallets';
 import actividadRouter from './routes/actividad';
 import bitacoraRouter from './routes/bitacora';
+import traspasosRouter from './routes/traspasos';
 
 const app = express();
 const PORT = process.env.PORT ?? 3001;
@@ -59,7 +60,11 @@ app.use('/api/pallets', palletsRouter);
 //
 app.use('/api/actividad', actividadRouter);
 
+// HU-19 — Bitácora, informes e historial de auditoría
 app.use('/api/bitacora', bitacoraRouter);
+
+// HU-18 — Bodega 2 y traspasos entre ubicaciones
+app.use('/api/traspasos', traspasosRouter);
 
 // También montamos sin prefijo /api para flexibilidad
 
@@ -112,6 +117,7 @@ app.listen(PORT, () => {
 
   Bodegas
     GET    /api/warehouses/inventory                      Consultar inventario de las tres ubicaciones
+    GET    /api/warehouses/bodega-2/stock                 Consultar cajas de latas por lote en Bodega 2
     GET    /api/warehouses/locations/:location/inventory  Consultar inventario por ubicación
     GET    /api/warehouses/locations/:location/pallets/:id Consultar detalles y notas de un pallet en Patio o Bodega 2
     GET    /api/warehouses/main/grid                      Consultar la grilla de la cámara principal
@@ -124,6 +130,7 @@ app.listen(PORT, () => {
     GET    /api/pallets/:id/edicion                       Datos y catálogos para editar
     PUT    /api/pallets/:id/datos                         Guardar edición individual
     DELETE /api/pallets/:id/patio                         Eliminar un pallet sin historial en Patio
+    POST   /api/pallets/:id/devolver-patio                Devolver un pallet de Cámara a Patio
     POST   /api/pallets/reorganizar                       Reorganizar pallets
     POST   /api/pallets/despachar-varios                  Despachar varios pallets
     POST   /api/pallets/:id/despacho                      Despachar un pallet
@@ -132,6 +139,16 @@ app.listen(PORT, () => {
 
   Actividad
     GET    /api/actividad                                 Consultar la actividad reciente
+
+  Bitácora (HU-19)
+    GET    /api/bitacora                                  Consultar la bitácora de auditoría (con filtros)
+    GET    /api/bitacora/usuarios                         Listar usuarios para el filtro de la bitácora
+
+  Traspasos (HU-18)
+    POST   /api/traspasos/patio-a-camara                  Traspasar pallets de Patio a Cámara
+    POST   /api/traspasos/camara-a-patio                  Traspasar pallets de Cámara a Patio
+    POST   /api/traspasos/hacia-bodega-2                  Desarmar pallets de latas hacia Bodega 2
+    POST   /api/traspasos/desde-bodega-2                  Armar pallets desde Bodega 2 hacia Patio o Cámara
 `);
 });
 

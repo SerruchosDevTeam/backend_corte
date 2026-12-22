@@ -24,7 +24,9 @@ function zoneAccepts({ row, col }: Location, lata: boolean) {
 
 export function validarDestino(lata: boolean, { row, col, nivel }: Location, stack: { lata: boolean; nivel: number }[], niveles: number) {
   if (!zoneAccepts({ row, col, nivel }, lata)) throw new PalletOperationError('El envase no corresponde a esa zona.', 400);
-  if (!niveles || stack.length >= niveles || (lata && stack.length > 0) || stack.some(p => p.lata) || nivel < 1 || nivel > stack.length + 1 || stack.some((p, i) => p.nivel !== i + 1)) {
+  // HU-05/06 CA-04: D4 admite máximo 2 niveles aunque una semilla antigua tuviera 4.
+  const maxNiveles = row === 3 && col === 3 ? Math.min(niveles, 2) : niveles;
+  if (!maxNiveles || stack.length >= maxNiveles || (lata && stack.length > 0) || stack.some(p => p.lata) || nivel < 1 || nivel > stack.length + 1 || stack.some((p, i) => p.nivel !== i + 1)) {
     throw new PalletOperationError('La posición está llena o no permite ese apilado. Actualiza la cámara.', 409);
   }
 }
@@ -75,8 +77,14 @@ export async function palletOperation(actorId: number, operation:
       items.filter(p => cell(p.posicion, location)).sort((a, b) => a.posicion.nivel - b.posicion.nivel)
         .forEach((p, i) => { p.posicion = { ...p.posicion, nivel: i + 1 }; });
     };
-    const levelsAt = (location: Location) => levelsByCell.get(`${'ABCD'[location.row]}:${location.col + 1}`) ?? 0;
+    const levelsAt = (location: Location) => {
+      const dbLevels = levelsByCell.get(`${'ABCD'[location.row]}:${location.col + 1}`) ?? 0;
+      return location.row === 3 && location.col === 3 ? Math.min(dbLevels, 2) : dbLevels;
+    };
     const isCan = (item: typeof items[number]) => mapEnvaseToFrontend(item.entry.pallet.tipoEnvase.nombreEnvase) === 'Lata';
+    const isPetainer = (item: typeof items[number]) =>
+      mapEnvaseToFrontend(item.entry.pallet.tipoEnvase.nombreEnvase) === 'Petainer' ||
+      /petainer/i.test(item.entry.pallet.tipoEnvase.nombreEnvase);
     const now = new Date();
     let dispatchSummary: { cantidadDespachada: number; saldo: number } | undefined;
     if (operation.kind === 'dispatch' || operation.kind === 'dispatch-many') {
@@ -125,6 +133,10 @@ export async function palletOperation(actorId: number, operation:
         if (stack.length > 1 && stack.some(isCan)) throw new PalletOperationError(`La posición ${target} no permite apilar ese envase.`, 400);
         if (new Set(stack.map(p => p.posicion.nivel)).size !== stack.length) throw new PalletOperationError(`Dos pallets quedaron en el mismo nivel de ${target}.`, 400);
         compact(location);
+        const petainers = stack.filter(isPetainer);
+        if (petainers.length > 1 || (petainers.length === 1 && petainers[0].posicion.nivel !== stack.length)) {
+          throw new PalletOperationError(`Un Petainer no puede llevar pallets encima en ${target}; debe ir siempre en el nivel superior.`, 400);
+        }
       }
     } else {
       for (const move of operation.moves) {
@@ -145,6 +157,12 @@ export async function palletOperation(actorId: number, operation:
         if (stack.length >= configuredLevels) throw new PalletOperationError(`La posición ${target} está llena (${stack.length}/${configuredLevels} niveles).`, 400);
         if ((lata && stack.length > 0) || stack.some(isCan)) {
           throw new PalletOperationError(`La posición ${target} no permite apilar ese envase.`, 400);
+        }
+        if (stack.some(isPetainer)) {
+          throw new PalletOperationError(`Un Petainer no puede llevar pallets encima en ${target}.`, 400);
+        }
+        if (isPetainer(item) && nivel <= stack.length) {
+          throw new PalletOperationError(`Un Petainer debe ir siempre en el nivel superior de ${target}.`, 400);
         }
         if (nivel > stack.length + 1) throw new PalletOperationError(`El nivel ${nivel} no está disponible en la posición ${target}.`, 400);
         stack.filter(p => p.posicion.nivel >= nivel).forEach(p => { p.posicion = { ...p.posicion, nivel: p.posicion.nivel + 1 }; });

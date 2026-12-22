@@ -1,0 +1,32 @@
+// Punto de entrada público del motor de sugerencia y ordenamiento de la cámara (HU-05 / HU-15).
+export {
+  FILAS,
+  N_COLS,
+  ORDEN_BARRILES,
+  ORDEN_CENTRO,
+  ORDEN_EMERGENCIA_LATAS,
+  ORDEN_LATAS,
+  ORDEN_LLENADO,
+  OrganizacionValidationError,
+  PATIO,
+  TODAS_CELDAS,
+  anioLoteActual,
+  compararCodigoLote,
+  crearLayoutDefecto,
+  esEspecial,
+  esFormatoLoteValido,
+  hoyChileIso,
+  normalizarEnvase,
+  normalizarEstilo,
+  type AlertaOrganizacion,
+  type CeldaInfo,
+  type EntradaCamaraItem,
+  type EnvaseMotor,
+  type EstadoSnapshot,
+  type PalletMotor,
+  type PasoOrganizacion,
+  type ResultadoPlanOrganizacion,
+  type TipoZona,
+} from './organizacion/types';
+export { validarYConstruirEstado } from './organizacion/reglas';
+export { planificarOrganizacion } from './organizacion/secuencia';

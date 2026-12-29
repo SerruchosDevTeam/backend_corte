@@ -12,4 +12,11 @@ export const login: RequestHandler = async (req, res) => {
   }
 };
 
-export const getSession: RequestHandler = (req, res) => sendSuccess(res, { user: req.user });
+export const getSession: RequestHandler = async (req, res) => {
+  try {
+    return sendSuccess(res, await authService.getSessionInfo(req.user!.idUsuario));
+  } catch (error) {
+    if (error instanceof ServiceError) return sendError(res, error.message, error.status);
+    return sendSuccess(res, { user: req.user, permisos: [], permisosVersion: '' });
+  }
+};

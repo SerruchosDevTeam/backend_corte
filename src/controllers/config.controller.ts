@@ -1,8 +1,9 @@
 import { RequestHandler, Response } from 'express';
 import { sendError, sendSuccess } from '../lib/apiResponse';
 import { ServiceError, prismaErrorCode } from '../lib/service-error';
-import { envaseSchema, cervezaSchema, alertSchema } from '../schemas/config.schema';
+import { envaseSchema, cervezaSchema, alertSchema, cargoCreateSchema, cargoPermisosUpdateSchema } from '../schemas/config.schema';
 import * as configService from '../services/config.service';
+import * as configPermisosService from '../services/config-permisos.service';
 
 function failure(res: Response, error: unknown) {
   if (error instanceof ServiceError) return sendError(res, error.message, error.status);
@@ -88,4 +89,35 @@ export const listEnvasesActivos: RequestHandler = async (_req, res) => {
 export const listCervezasActivas: RequestHandler = async (_req, res) => {
   try { return sendSuccess(res, await configService.listCervezas(true)); }
   catch { return sendError(res, 'No se pudieron cargar las cervezas activas.', 500); }
+};
+
+export const listPermisos: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await configPermisosService.listPermisosCargos()); }
+  catch (error) { return failure(res, error); }
+};
+
+export const createCargo: RequestHandler = async (req, res) => {
+  const parsed = cargoCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, parsed.error.issues[0]?.message ?? 'Ingrese un nombre de cargo válido y sus permisos.', 400);
+  }
+  try {
+    return sendSuccess(res, await configPermisosService.createCargo(req.user!.idUsuario, parsed.data), 201);
+  } catch (error) {
+    return failure(res, error);
+  }
+};
+
+export const updateCargoPermisos: RequestHandler = async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return sendError(res, 'Identificador de cargo inválido.', 400);
+  const parsed = cargoPermisosUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return sendError(res, parsed.error.issues[0]?.message ?? 'Revise los permisos seleccionados.', 400);
+  }
+  try {
+    return sendSuccess(res, await configPermisosService.updateCargoPermisos(req.user!.idUsuario, id, parsed.data));
+  } catch (error) {
+    return failure(res, error);
+  }
 };

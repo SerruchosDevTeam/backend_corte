@@ -34,6 +34,19 @@ export async function listUsuarios() {
   return users.map(serialize);
 }
 
+export async function listCargosDisponibles() {
+  const rows = await prisma.tipoUsuario.findMany({
+    select: { idTipoUsuario: true, nombreTipo: true },
+    orderBy: { nombreTipo: 'asc' },
+  });
+  return [...rows].sort((a, b) => {
+    const aJefe = a.nombreTipo.trim().toLowerCase() === 'jefe de planta' ? 0 : 1;
+    const bJefe = b.nombreTipo.trim().toLowerCase() === 'jefe de planta' ? 0 : 1;
+    if (aJefe !== bJefe) return aJefe - bJefe;
+    return a.nombreTipo.localeCompare(b.nombreTipo, 'es');
+  });
+}
+
 export async function createUsuario(data: CreateUsuarioInput) {
   const nombreTipo = data.id_tipo_usuario === 'Jefe de plata' ? 'Jefe de planta' : data.id_tipo_usuario;
   const contrasena = await bcrypt.hash(data.rut.replace(/\D/g, '').slice(-5), 12);
@@ -66,10 +79,6 @@ export async function updateUsuario(id: number, actorId: number, data: UpdateUsu
     const current = await tx.usuario.findUnique({ where: { idUsuario: id }, include: { tipoUsuario: true } });
     if (!current) throw new UserChangeError('Usuario no encontrado.', 404);
     await protectLastChief(tx, current, data.estado, nombreTipo);
-    const allowed = ['jefe de planta', 'ayudante', 'encargado de calidad', 'calidad', 'personal de reparto'];
-    if (!allowed.includes(nombreTipo.toLowerCase()) && nombreTipo !== current.tipoUsuario.nombreTipo) {
-      throw new UserChangeError('Tipo de usuario inválido.', 400);
-    }
     const tipo = await tx.tipoUsuario.findFirst({ where: { nombreTipo } });
     if (!tipo) throw new UserChangeError('El tipo de usuario no está configurado en la base de datos.', 400);
     if (await rutRegistrado(tx, data.rut, id)) {

@@ -5,6 +5,7 @@ import {
   listCervezasActivas, listEnvasesActivos, listColoresCervezas, changeEstado, listEnvases, createEnvase, updateEnvase,
   listCervezas, createCerveza, updateCerveza,
   listAlertas, createAlerta, updateAlerta,
+  listPermisos, createCargo, updateCargoPermisos,
 } from '../controllers/config.controller';
 
 const router = Router();
@@ -26,4 +27,7 @@ router.put('/alertas/:clave', updateAlerta);
 router.patch('/envases/:id/estado', changeEstado('envases'));
 router.patch('/cervezas/:id/estado', changeEstado('cervezas'));
 router.patch('/alertas/:clave/estado', changeEstado('alertas'));
+router.get('/permisos', listPermisos);
+router.post('/cargos', createCargo);
+router.put('/cargos/:id/permisos', updateCargoPermisos);
 export default router;

@@ -10,7 +10,7 @@ export const createSchema = z.object({
   apellido_materno: z.string().trim().max(100).optional(),
   correo: z.string().trim().toLowerCase().email().max(150),
   telefono: z.string().trim().max(30),
-  id_tipo_usuario: z.enum(['Jefe de plata', 'Ayudante', 'Encargado de calidad', 'Personal de reparto']),
+  id_tipo_usuario: z.string().trim().min(1, 'Seleccione un cargo válido.').max(100),
 });
 
 export const updateSchema = createSchema.extend({

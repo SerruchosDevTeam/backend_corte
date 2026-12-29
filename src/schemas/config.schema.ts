@@ -14,6 +14,8 @@ export const alertSchema = z.object({
   tipo: z.enum(['STOCK_MINIMO', 'STOCK_MAXIMO', 'VENCIMIENTO', 'ORDEN']),
   valor: z.number().int().min(0).max(2147483647).nullable(),
   orden: z.enum(['FEFO', 'FIFO']),
+  idCerveza: positiveInteger.nullable().optional(),
+  idEnvase: positiveInteger.nullable().optional(),
   activo: z.boolean(),
 }).strict().refine(data => data.tipo === 'ORDEN' || data.valor !== null, { message: 'Ingrese el umbral de la alerta.' })
   .refine(data => JSON.stringify(data).length <= 255, { message: 'El nombre de la alerta es demasiado largo para guardarlo.' });

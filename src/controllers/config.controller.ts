@@ -4,6 +4,7 @@ import { ServiceError, prismaErrorCode } from '../lib/service-error';
 import { envaseSchema, cervezaSchema, alertSchema, cargoCreateSchema, cargoPermisosUpdateSchema } from '../schemas/config.schema';
 import * as configService from '../services/config.service';
 import * as configPermisosService from '../services/config-permisos.service';
+import * as configAlertasService from '../services/config-alertas.service';
 
 function failure(res: Response, error: unknown) {
   if (error instanceof ServiceError) return sendError(res, error.message, error.status);
@@ -47,6 +48,11 @@ export const updateCerveza: RequestHandler = saveCatalog('cervezas', true);
 export const listAlertas: RequestHandler = async (_req, res) => {
   try { return sendSuccess(res, await configService.listAlertas()); }
   catch { return sendError(res, 'No se pudieron cargar los tipos de alerta.', 500); }
+};
+
+export const listAlertasStock: RequestHandler = async (_req, res) => {
+  try { return sendSuccess(res, await configAlertasService.getAlertasStockActivas()); }
+  catch { return sendError(res, 'No se pudieron evaluar las alertas de stock.', 500); }
 };
 
 function saveAlerta(updating: boolean): RequestHandler {

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../middlewares/auth.middleware';
 import { requireConfigAdmin } from '../middlewares/authorization.middleware';
 import {
-  listCervezasActivas, listEnvasesActivos, listColoresCervezas, changeEstado, listEnvases, createEnvase, updateEnvase,
+  listCervezasActivas, listEnvasesActivos, listColoresCervezas, listAlertasStock, changeEstado, listEnvases, createEnvase, updateEnvase,
   listCervezas, createCerveza, updateCerveza,
   listAlertas, createAlerta, updateAlerta,
   listPermisos, createCargo, updateCargoPermisos,
@@ -14,6 +14,7 @@ router.use(requireAuth);
 router.get('/colores-cervezas', listColoresCervezas);
 router.get('/cervezas-activas', listCervezasActivas);
 router.get('/envases-activos', listEnvasesActivos);
+router.get('/alertas-stock', listAlertasStock);
 router.use(requireConfigAdmin);
 router.get('/envases', listEnvases);
 router.post('/envases', createEnvase);

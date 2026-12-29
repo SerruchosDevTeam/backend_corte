@@ -38,10 +38,16 @@ test('CP-AUTH-05: token firmado vencido devuelve 401 y no ejecuta la operación 
 });
 
 test('US21-CP-01: la cámara entrega el vencimiento persistido aunque cambie la vida útil del estilo', async () => {
-  const original = { bodega: prisma.bodega.findUnique, posiciones: prisma.palletPosicion.findMany, auditoria: prisma.auditoria.findMany };
+  const original = {
+    bodega: prisma.bodega.findUnique,
+    posiciones: prisma.palletPosicion.findMany,
+    auditoria: prisma.auditoria.findMany,
+    palletCount: prisma.pallet.count,
+  };
   try {
     prisma.bodega.findUnique = (async () => ({ idBodega: 1, nombre: 'Cámara', tipo: 'CAMARA_FRIO_1', capacidad: 45 })) as any;
     prisma.auditoria.findMany = (async () => []) as any;
+    prisma.pallet.count = (async () => 0) as any;
     prisma.palletPosicion.findMany = (async () => [{
       posicion: { fila: 'A', columna: '1', nivel: 1 },
       pallet: {
@@ -66,6 +72,7 @@ test('US21-CP-01: la cámara entrega el vencimiento persistido aunque cambie la 
     prisma.bodega.findUnique = original.bodega;
     prisma.palletPosicion.findMany = original.posiciones;
     prisma.auditoria.findMany = original.auditoria;
+    prisma.pallet.count = original.palletCount;
     await prisma.$disconnect();
   }
 });

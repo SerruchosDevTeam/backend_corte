@@ -168,11 +168,12 @@ export async function validarOrigenPaso(
 
 export async function aplicarDestinoPaso(
   tx: Prisma.TransactionClient,
-  input: EjecutarPasoOrganizacionInput,
+  input: Pick<EjecutarPasoOrganizacionInput, 'destino' | 'nivelDestino'>,
   pallet: { idPallet: number; cantidadProductos: number; tipoEnvase: { nombreEnvase: string } },
   estiloNombre: string,
   estadoActual: EstadoActualDb,
   now: Date,
+  opciones: { esReverso?: boolean } = {},
 ): Promise<{ idPosicionDestino: number; nivelDestinoFinal: number | null }> {
   if (input.destino === PATIO) {
     const posPatio = await asegurarPosicionPatio(tx, estadoActual.patioBodega!.idBodega);
@@ -205,15 +206,17 @@ export async function aplicarDestinoPaso(
     throw new ServiceError(`El nivel esperado de ${input.destino} cambió (ahora corresponde nivel ${siguienteNivel}). Recalcula el plan.`, 409);
   }
 
-  const envaseMotor = normalizarEnvase(pallet.tipoEnvase.nombreEnvase);
-  if (envaseMotor === 'LATA' && !esEspecial(estiloNombre) && torreDestino.length > 0) {
-    throw new ServiceError(`Las latas solo pueden ir en nivel 1 de ${input.destino}.`, 409);
-  }
-  if (torreDestino.length > 0) {
-    const tope = torreDestino[torreDestino.length - 1].pallet.tipoEnvase.nombreEnvase;
-    const topeEnvase = normalizarEnvase(tope);
-    if (topeEnvase === 'LATA' || topeEnvase === 'PETAINER') {
-      throw new ServiceError(`No se puede apilar encima de ${tope} en ${input.destino}.`, 409);
+  if (!opciones.esReverso) {
+    const envaseMotor = normalizarEnvase(pallet.tipoEnvase.nombreEnvase);
+    if (envaseMotor === 'LATA' && !esEspecial(estiloNombre) && torreDestino.length > 0) {
+      throw new ServiceError(`Las latas solo pueden ir en nivel 1 de ${input.destino}.`, 409);
+    }
+    if (torreDestino.length > 0) {
+      const tope = torreDestino[torreDestino.length - 1].pallet.tipoEnvase.nombreEnvase;
+      const topeEnvase = normalizarEnvase(tope);
+      if (topeEnvase === 'LATA' || topeEnvase === 'PETAINER') {
+        throw new ServiceError(`No se puede apilar encima de ${tope} en ${input.destino}.`, 409);
+      }
     }
   }
 

@@ -24,6 +24,7 @@ export async function getWarehouseInventory(actorId: number, tipo: 'PATIO' | 'CA
       posicion: `${posicion.fila}${posicion.columna} · Nivel ${posicion.nivel}`,
       fechaIngreso: pallet.fechaIngreso.toISOString(), fechaEnvasado: new Date(`${fechas.get(pallet.idPallet)!}T00:00:00Z`).toISOString(),
       vencimiento: pallet.fechaVencimiento.toISOString(),
+      horasMaxFuera: pallet.lote.tipoCerveza.horasMaxFueraACamara,
     }))
   };
 }

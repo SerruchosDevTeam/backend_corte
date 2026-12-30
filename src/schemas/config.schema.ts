@@ -18,6 +18,18 @@ export const alertSchema = z.object({
 }).strict().refine(data => data.tipo === 'ORDEN' || data.valor !== null, { message: 'Ingrese el umbral de la alerta.' })
   .refine(data => JSON.stringify(data).length <= 255, { message: 'El nombre de la alerta es demasiado largo para guardarlo.' });
 
+export const cargoCreateSchema = z.object({
+  nombreTipo: name,
+  permisosIds: z.array(positiveInteger).max(50).default([]),
+}).strict();
+
+export const cargoPermisosUpdateSchema = z.object({
+  nombreTipo: name.optional(),
+  permisosIds: z.array(positiveInteger).max(50),
+}).strict();
+
 export type EnvaseInput = z.infer<typeof envaseSchema>;
 export type CervezaInput = z.infer<typeof cervezaSchema>;
 export type AlertaInput = z.infer<typeof alertSchema>;
+export type CargoCreateInput = z.infer<typeof cargoCreateSchema>;
+export type CargoPermisosUpdateInput = z.infer<typeof cargoPermisosUpdateSchema>;

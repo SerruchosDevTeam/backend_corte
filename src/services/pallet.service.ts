@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 import { mapEnvaseToFrontend } from '../lib/mappers';
+import { hoyChileIso } from '../lib/organizacion-motor';
 import { validarDestino } from './pallet-operations.service';
 
 export interface CreatePalletInput {
@@ -70,9 +71,12 @@ const FILAS_CAMARA = ['A', 'B', 'C', 'D'];
 const ERROR_DATOS_INGRESO = 'Revise el lote, la fecha, la posición y la nota del ingreso.';
 const ERROR_CANTIDAD = 'La cantidad debe ser un entero entre 1 y 60.';
 
+const DIA_MS = 86_400_000;
+
 function calcularEstadoFifo(fechaVencimiento: Date): 'Crítico' | 'Preventivo' | 'Óptimo' {
-  const hoy = new Date();
-  const diasParaVencer = Math.ceil((fechaVencimiento.getTime() - hoy.getTime()) / (1000 * 3600 * 24));
+  const hoy = Date.parse(hoyChileIso());
+  const venc = Date.parse(fechaVencimiento.toISOString().slice(0, 10));
+  const diasParaVencer = (venc - hoy) / DIA_MS;
   if (diasParaVencer <= 7) return 'Crítico';
   if (diasParaVencer <= 14) return 'Preventivo';
   return 'Óptimo';

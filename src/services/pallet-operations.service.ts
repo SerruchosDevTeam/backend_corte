@@ -3,6 +3,15 @@ import { prisma } from '../lib/prisma';
 import { canManagePallets } from './pallet-permissions.service';
 import { mapEnvaseToFrontend } from '../lib/mappers';
 import { ServiceError } from '../lib/service-error';
+import { registrarAuditoria } from './auditoria.service';
+
+export interface ExcepcionFifoMovimiento {
+  idPallet: number;
+  lote: string;
+  destino: string;
+  fechaVencimiento?: string;
+  palletsBloqueados: Array<{ idPallet: number; lote: string; fechaVencimiento?: string }>;
+}
 
 export class PalletOperationError extends ServiceError {
   constructor(message: string, status = 409) { super(message, status); }
@@ -35,7 +44,7 @@ export async function palletOperation(actorId: number, operation:
   | { kind: 'dispatch'; id: number; destino: string; cantidad?: number }
   | { kind: 'dispatch-many'; ids: number[]; destino: string }
   | { kind: 'move'; moves: Move[]; expected?: Move[]; nota?: string }
-  | { kind: 'layout'; moves: Move[]; expected: Move[] }, client = prisma) {
+  | { kind: 'layout'; moves: Move[]; expected: Move[]; excepcionesFifo?: ExcepcionFifoMovimiento[] }, client = prisma) {
   return client.$transaction(async tx => {
     const actor = await tx.usuario.findUnique({ where: { idUsuario: actorId }, include: { tipoUsuario: true } });
     if (!actor?.estado) throw new PalletOperationError('La cuenta no está activa.', 403);
@@ -180,6 +189,24 @@ export async function palletOperation(actorId: number, operation:
     if (operation.kind === 'move' && operation.nota?.trim()) {
       for (const id of new Set(operation.moves.map(m => m.id))) {
         await tx.notaCalidad.create({ data: { idPallet: id, idUsuario: actorId, fecha: now, contenido: operation.nota.trim() } });
+      }
+    }
+    if (operation.kind === 'layout' && operation.excepcionesFifo?.length && tx.auditoria) {
+      for (const exc of operation.excepcionesFifo) {
+        await registrarAuditoria(tx, {
+          idUsuario: actorId,
+          idEntidad: exc.idPallet,
+          entidad: 'pallet',
+          accion: 'MOVER_FUERA_FIFO',
+          fechaHora: now,
+          motivo: 'Mover de todos modos (advertencia FIFO/FEFO)',
+          detalleExtra: {
+            lote: exc.lote,
+            destino: exc.destino,
+            fechaVencimiento: exc.fechaVencimiento ?? null,
+            palletsBloqueados: exc.palletsBloqueados,
+          },
+        });
       }
     }
     return { guardado: true, ...dispatchSummary };

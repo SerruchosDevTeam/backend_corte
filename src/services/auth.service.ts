@@ -3,8 +3,9 @@ import jwt from 'jsonwebtoken';
 import { prisma } from '../lib/prisma';
 import { ServiceError } from '../lib/service-error';
 import type { LoginInput } from '../schemas/auth.schema';
+import { obtenerPermisosDeCargo } from './config-permisos.service';
 
-const TIPO_A_ROL: Record<string, string> = {
+export const TIPO_A_ROL: Record<string, string> = {
   'Jefe de planta': 'JEFE_PLANTA',
   'Personal de reparto': 'PERSONAL_REPARTO',
   'Encargado de calidad': 'ENCARGADO_CALIDAD',
@@ -13,6 +14,39 @@ const TIPO_A_ROL: Record<string, string> = {
   'Operario': 'OPERARIO',
   'Encargado': 'OPERARIO', // cargo anterior, hasta correr pnpm db:cargo-calidad
 };
+
+export function mapTipoUsuarioARol(nombreTipo: string): string {
+  if (TIPO_A_ROL[nombreTipo]) return TIPO_A_ROL[nombreTipo];
+  const norm = nombreTipo.trim().toLowerCase();
+  if (norm === 'jefe de planta') return 'JEFE_PLANTA';
+  if (norm === 'encargado de calidad' || norm === 'calidad') return 'ENCARGADO_CALIDAD';
+  if (norm === 'personal de reparto') return 'PERSONAL_REPARTO';
+  return 'OPERARIO';
+}
+
+export async function getSessionInfo(idUsuario: number) {
+  const user = await prisma.usuario.findUnique({
+    where: { idUsuario },
+    include: { tipoUsuario: true },
+  });
+  if (!user || !user.estado) {
+    throw new ServiceError('Cuenta desactivada o inexistente', 403);
+  }
+  const nombreTipo = user.tipoUsuario?.nombreTipo ?? 'Operario';
+  const rol = mapTipoUsuarioARol(nombreTipo);
+  const { permisos, permisosVersion } = await obtenerPermisosDeCargo(user.idTipoUsuario, nombreTipo);
+  return {
+    user: {
+      idUsuario: user.idUsuario,
+      rut: user.rut,
+      correo: user.correo,
+      rol,
+      cargo: nombreTipo,
+    },
+    permisos,
+    permisosVersion,
+  };
+}
 
 export async function login({ identificador, password }: LoginInput) {
 
@@ -48,7 +82,7 @@ export async function login({ identificador, password }: LoginInput) {
 
   // Determinar el rol de la aplicación
   const nombreTipo = user.tipoUsuario?.nombreTipo ?? 'Operario';
-  const appRole = TIPO_A_ROL[nombreTipo] ?? 'JEFE_PLANTA';
+  const appRole = mapTipoUsuarioARol(nombreTipo);
 
   // Generar el token JWT (Capa de Seguridad 2)
   const secret = process.env.JWT_SECRET || 'corte_jwt_secret_key_2024_secure';

@@ -14,6 +14,15 @@ export const listUsuarios: RequestHandler = async (_req, res) => {
   }
 };
 
+export const listCargos: RequestHandler = async (_req, res) => {
+  try {
+    return sendSuccess(res, await usuariosService.listCargosDisponibles());
+  } catch (error) {
+    if (error instanceof ServiceError) return sendError(res, error.message, error.status);
+    return sendError(res, 'No se pudieron cargar los cargos disponibles.', 500);
+  }
+};
+
 export const createUsuario: RequestHandler = async (req, res) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) return sendError(res, parsed.error.issues.map(issue => issue.message).join(' '), 400);
